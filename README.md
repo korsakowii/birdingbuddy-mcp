@@ -48,8 +48,10 @@ resources; card rendering depends on the host.
 | `find_birding_opportunities` | Rank hotspots using recent evidence and planning preferences. |
 
 Try: "Where should I go birding in East Bay today? Give me one
-recommendation using reports from the last seven days." Use dates in
-`YYYY-MM-DD` format. For species evidence, try American Coot in East Bay.
+recommendation using reports from the last seven days." Supply an explicit trip
+date as `YYYY-MM-DD`, or omit it for today's date at the destination. Ask for a
+city or public landmark if no location was shared. For species evidence, try
+American Coot in East Bay.
 
 `find_birding_opportunities` accepts a request-scoped `life_list` and
 `life_list_filter`: `all` (default), `new_only`, or `seen_only`.
@@ -69,8 +71,9 @@ No account or API key is needed. Call `find_birding_opportunities` with:
 
 The demo returns Moss Lanternbird as `New for you`. With `seen_only`, it
 returns Amber Lanternbird instead. Without a Life List, both birds appear.
-The demo validates dates, uses a fixed seven-day synthetic evidence window
-and returns at most one balanced recommendation. No recommendation is
+The demo uses a fixed seven-day synthetic evidence window and defaults to the
+fixture date `2026-10-10` when the trip date is omitted. It validates explicit
+dates and returns at most one balanced recommendation. No recommendation is
 returned if the filter leaves no evidence. Unsupported inputs such as
 `targets` are rejected.
 

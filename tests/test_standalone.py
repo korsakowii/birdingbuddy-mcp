@@ -115,6 +115,10 @@ entry.load()()
             result = await client.call_tool("find_birding_opportunities", request)
             assert not result.is_error
             payload = result.structured_content
+            for omitted in ({"destination": "Lantern Marsh"}, {"destination": "Lantern Marsh", "requested_date": None}):
+                defaulted = await client.call_tool(tool.name, omitted)
+                assert not defaulted.is_error
+                assert defaulted.structured_content == payload
             assert payload["ok"] is True
             assert payload["data"]["goal"] == "balanced"
             assert payload["data"]["recent_days"] == 7
