@@ -1,0 +1,14 @@
+{
+  "english_aliases": {
+    "old amber lanternbird": {
+      "canonical_common_name": "Amber Lanternbird",
+      "species_code": "synamb"
+    },
+    "amber or cloud lanternbird": {
+      "canonical_common_name": "Amber/Cloud Lanternbird",
+      "species_code": "synslsh"
+    }
+  },
+  "report_as": {"synold": "synamb"},
+  "slash_expansion": {"synslsh": ["synamb", "syncld"]}
+}

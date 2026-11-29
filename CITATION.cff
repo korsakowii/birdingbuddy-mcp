@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+title: BirdingBuddy MCP and taxonomy demo
+message: Cite this repository as software.
+type: software
+authors:
+  - given-names: Xiaoyu
+    family-names: Yan
+    orcid: "https://orcid.org/0009-0009-6979-1641"
+license: MIT
