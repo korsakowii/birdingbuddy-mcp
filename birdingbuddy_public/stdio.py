@@ -50,7 +50,10 @@ def main():
                 str | None, Field(description="Optional YYYY-MM-DD; the demo defaults to its fixed fixture date.")
             ] = None,
             life_list: Annotated[
-                list[str] | None, Field(description="Birds already seen, only from a user-supplied list. Otherwise omit.")
+                list[str] | None,
+                Field(
+                    description="Birds already seen, only from a user-supplied list. Otherwise omit."
+                ),
             ] = None,
             life_list_filter: Annotated[
                 Literal["all", "new_only", "seen_only"],
@@ -65,7 +68,10 @@ def main():
 
         server = DemoServer(
             "BirdingBuddy synthetic demo",
-            instructions="Use only the synthetic destination Lantern Marsh. Omit Life List unless the user supplies one.",
+            instructions=(
+                "Use only the synthetic destination Lantern Marsh. "
+                "Omit Life List unless the user supplies one."
+            ),
         )
         server.tool(
             name=_TOOL_NAME,
