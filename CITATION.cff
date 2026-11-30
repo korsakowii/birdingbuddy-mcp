@@ -7,3 +7,14 @@ authors:
     family-names: Yan
     orcid: "https://orcid.org/0009-0009-6979-1641"
 license: MIT
+version: "0.1.2"
+date-released: 2026-11-29
+url: https://github.com/korsakowii/birdingbuddy-mcp
+repository-code: https://github.com/korsakowii/birdingbuddy-mcp
+abstract: >-
+  BirdingBuddy MCP is a public MCP stdio bridge and offline demo for planning
+  birding outings using recent eBird evidence through the hosted BirdingBuddy
+  service. The remote endpoint exposes four public tools for finding
+  destinations, resolving target birds, checking recent species evidence, and
+  ranking hotspots; the offline demo uses invented taxonomy and evidence so the
+  tools can be exercised without an account or API key.
