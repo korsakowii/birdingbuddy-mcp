@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.korsakowii/birdingbuddy-mcp",
+  "title": "BirdingBuddy MCP",
+  "description": "Plan birding outings with recent eBird evidence via the hosted BirdingBuddy MCP service.",
+  "version": "0.1.3",
+  "repository": {
+    "url": "https://github.com/korsakowii/birdingbuddy-mcp",
+    "source": "github",
+    "id": "1477029166"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.birdingbuddy.app/mcp"
+    }
+  ]
+}

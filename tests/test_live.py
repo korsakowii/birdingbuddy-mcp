@@ -3,7 +3,9 @@
 import asyncio
 import json
 import sys
+import tomllib
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from pathlib import Path
 
 import httpx2
@@ -14,7 +16,33 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.server.lowlevel import Server
 from mcp.shared.exceptions import MCPError
 
-from birdingbuddy_public.live import UpstreamHTTPClient, create_bridge, run_bridge
+from birdingbuddy_public.live import PUBLIC_MCP_URL, UpstreamHTTPClient, create_bridge, run_bridge
+
+
+def test_exported_endpoint_and_release_metadata_agree():
+    root = Path(__file__).resolve().parents[1]
+    endpoint = "https://mcp.birdingbuddy.app/mcp"
+    descriptor = json.loads((root / "server.json").read_text(encoding="utf-8"))
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert PUBLIC_MCP_URL == endpoint
+    assert descriptor["remotes"] == [{"type": "streamable-http", "url": endpoint}]
+    assert f"\n{endpoint}\n" in readme
+    assert "onrender.com/mcp" not in readme
+
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    assert project["name"] == "birdingbuddy-mcp"
+    (locked_project,) = (
+        package for package in lock["package"] if package.get("source") == {"editable": "."}
+    )
+    assert locked_project["name"] == project["name"]
+    assert locked_project["version"] == project["version"] == descriptor["version"]
+    citation = (root / "CITATION.cff").read_text(encoding="utf-8").splitlines()
+    assert f'version: "{project["version"]}"' in citation
+    assert version(project["name"]) == project["version"]
+
+    # GitHub releases must not start a separate PyPI upload without approval.
+    assert not (root / ".github" / "workflows" / "publish.yml").exists()
 
 
 def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():

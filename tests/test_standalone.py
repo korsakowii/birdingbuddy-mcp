@@ -81,7 +81,7 @@ def test_stdio_calls_the_loopback_gateway(tmp_path):
 from importlib.metadata import distribution
 
 entry, = (
-    entry for entry in distribution("birdingbuddy-mcp-slice").entry_points
+    entry for entry in distribution("birdingbuddy-mcp").entry_points
     if entry.group == "console_scripts" and entry.name == "birdingbuddy-stdio-demo"
 )
 entry.load()()

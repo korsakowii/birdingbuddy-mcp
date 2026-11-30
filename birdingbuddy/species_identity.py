@@ -393,7 +393,7 @@ def identity_resolution_metadata(
 
 
 def _collect_alias_audit_cases(taxonomy_index: TaxonomyIndex) -> List[Dict[str, str]]:
-    from birdingbuddy.species_aliases import SPECIES_ALIASES, normalize_alias_key
+    from birdingbuddy.species_aliases import SPECIES_ALIASES
     from birdingbuddy.species_canonicalization import (
         canonicalize_species_name,
         is_usable_canonicalization,
