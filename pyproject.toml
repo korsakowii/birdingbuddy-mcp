@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "birdingbuddy-mcp-slice"
+name = "birdingbuddy-mcp"
 version = "0.1.2"
 description = "BirdingBuddy public MCP stdio bridge and offline demo"
 readme = "README.md"
@@ -29,3 +29,10 @@ birdingbuddy_public = ["taxonomy/*.json", "taxonomy/README.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F"]
