@@ -10,7 +10,7 @@ reported presence; they do not predict a sighting.
 compatible MCP host. No sign-in is required for the four public tools.
 
 ```text
-https://birdingbuddy.onrender.com/mcp
+https://mcp.birdingbuddy.app/mcp
 ```
 
 **Stdio-only hosts:** install Python 3.13 or 3.14 and uv, then run:

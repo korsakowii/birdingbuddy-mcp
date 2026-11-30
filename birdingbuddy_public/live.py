@@ -17,7 +17,7 @@ from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import MCPError
 
 
-PUBLIC_MCP_URL = "https://birdingbuddy.onrender.com/mcp"
+PUBLIC_MCP_URL = "https://mcp.birdingbuddy.app/mcp"
 PUBLIC_TOOLS = frozenset({
     "search_places", "resolve_targets", "check_species_evidence", "find_birding_opportunities"
 })
