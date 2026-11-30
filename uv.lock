@@ -38,7 +38,7 @@ wheels = [
 ]
 
 [[package]]
-name = "birdingbuddy-mcp-slice"
+name = "birdingbuddy-mcp"
 version = "0.1.2"
 source = { editable = "." }
 dependencies = [
