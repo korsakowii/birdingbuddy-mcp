@@ -36,7 +36,27 @@ For example, on macOS or Linux:
 
 Both connection methods use the same hosted service and require internet
 access. The stdio bridge relays the public tool schemas, results and card
-resources; card rendering depends on the host.
+resources; card rendering depends on the host. The bridge uses the legacy
+handshake by default to give the hosted service more time to start. Set
+`BIRDINGBUDDY_MCP_PROTOCOL=auto` in the local stdio process environment to try
+modern MCP. The SDK gives modern discovery 10 seconds. The first auto
+connection to an idle hosted service can time out because the service may
+take about a minute to start. If that happens, wait about a minute and
+reconnect manually, or keep the legacy default. Auto mode uses the legacy
+handshake only after the upstream explicitly reports that discovery is
+unsupported or advertises a compatible legacy version.
+
+The bridge can relay three planning templates: plan a birding trip, find a
+target species, and prepare a hotspot visit. Prompt discovery and rendering
+require the hosted service to advertise prompts and allow anonymous prompt
+access. Native prompt menus depend on the host.
+
+With auto negotiation and a modern host that declares standard MCP Form
+support, the bridge can relay a destination selection when the hosted
+service offers one. A confirmed selection resumes the original request once.
+With a legacy connection or a host that does not support forms, clarify
+ambiguous places in conversation. Platform-specific forms and Tasks are
+outside this bridge's supported feature set.
 
 ## Public tools
 
