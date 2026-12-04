@@ -57,16 +57,30 @@ def test_exported_endpoint_and_release_metadata_agree():
     assert not (root / ".github" / "workflows" / "publish.yml").exists()
 
 
-def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results(mode):
     names = {
         "search_places", "resolve_targets", "check_species_evidence", "find_birding_opportunities"
     }
     card_uri = "ui://birdingbuddy/hotspot-cards-0123456789abcdef.html"
     internal_uri = "ui://example/private.html"
     schema = {"type": "object", "properties": {"life_list": {"type": "array"}}}
+    opportunity_schema = {"type": "object", "properties": {
+        **schema["properties"], "require_recent_target": {"type": "boolean", "default": False},
+    }}
+    notice = {
+        "source_id": "timezone_boundary_builder",
+        "source_name": "Timezone Boundary Builder",
+        "source_url": "https://github.com/evansiroky/timezone-boundary-builder",
+        "contributors": "© OpenStreetMap contributors",
+        "license_name": "ODbL 1.0",
+        "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    }
     public_tools = [
         types.Tool(
-            name=name, input_schema=schema, output_schema={"type": "object"},
+            name=name,
+            input_schema=opportunity_schema if name == "find_birding_opportunities" else schema,
+            output_schema={"type": "object"},
             annotations=types.ToolAnnotations(read_only_hint=True),
             _meta={"securitySchemes": [{"type": "noauth"}], "ui": {"resourceUri": card_uri}},
         )
@@ -91,6 +105,13 @@ def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():
             return types.CallToolResult(
                 is_error=True, content=[],
                 structured_content={"ok": False, "error": {"code": "place_not_found"}},
+            )
+        if params.arguments.get("require_recent_target"):
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text="Synthetic covered-empty result")],
+                structured_content={"ok": True, "data": {
+                    "recommendations": [], "timezone_boundary_notice": notice,
+                }},
             )
         await context.session.report_progress(1, message="Finding birds")
         return types.CallToolResult(
@@ -117,7 +138,12 @@ def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():
     )
 
     async def scenario():
-        async with Client(upstream) as remote, Client(create_bridge(remote.session)) as bridge:
+        async with (
+            Client(upstream, mode=mode) as remote,
+            Client(create_bridge(remote.session), mode=mode) as bridge,
+        ):
+            expected_protocol = "2026-07-28" if mode == "auto" else "2025-11-25"
+            assert remote.protocol_version == bridge.protocol_version == expected_protocol
             assert bridge.instructions == remote.instructions
             assert (await bridge.list_tools()).tools == public_tools
             assert (await bridge.list_resources()).resources == [card]
@@ -148,6 +174,20 @@ def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():
             fresh = await bridge.call_tool(tool, fresh_request)
             assert fresh.structured_content["data"]["matched"] == []
 
+            assert "timezone_boundary_notice" not in fresh.structured_content["data"]
+
+            strict_request = {
+                "destination": "Test Marsh", "goal": "closest", "targets": ["Test Bird"],
+                "require_recent_target": True,
+            }
+            strict = await bridge.call_tool(tool, strict_request)
+            assert strict.structured_content == {"ok": True, "data": {
+                "recommendations": [], "timezone_boundary_notice": notice,
+            }}
+            assert strict.content == [
+                types.TextContent(type="text", text="Synthetic covered-empty result"),
+            ]
+
             missing = await bridge.call_tool(tool, {"destination": "Missing"})
             assert missing.is_error and missing.structured_content["error"]["code"] == "place_not_found"
             with pytest.raises(MCPError, match="Busy") as error:
@@ -157,7 +197,8 @@ def test_public_mcp_bridge_forwards_discovery_and_request_scoped_results():
             with pytest.raises(MCPError, match="Unknown public BirdingBuddy tool"):
                 await bridge.call_tool("private_tool", {})
             assert requests == [
-                (tool, request), (tool, fresh_request), (tool, {"destination": "Missing"}),
+                (tool, request), (tool, fresh_request), (tool, strict_request),
+                (tool, {"destination": "Missing"}),
                 (tool, {"destination": "Busy"}),
             ]
 

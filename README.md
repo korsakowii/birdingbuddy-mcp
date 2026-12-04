@@ -1,8 +1,12 @@
 # BirdingBuddy MCP
 
-Plan birding outings using recent eBird evidence through the hosted
-[BirdingBuddy](https://birdingbuddy.app/) service. Recent reports describe
-reported presence; they do not predict a sighting.
+Plan birding outings using recent eBird evidence. Recent reports describe
+where birds have been reported. They cannot predict a sighting.
+
+This repository contains the open-source, MIT-licensed BirdingBuddy MCP Client.
+It includes a stdio bridge for MCP hosts and a synthetic offline demo.
+The closed-source [BirdingBuddy](https://birdingbuddy.app/) Hosted Server
+provides the live tools and report generation as a separate service.
 
 ## Quick start
 
@@ -33,6 +37,13 @@ For example, on macOS or Linux:
   }
 }
 ```
+
+### Client and server compatibility
+
+The Client and Hosted Server have independent versions. Client v0.2.1
+documents the strict recent-target filter and optional time-zone credit in
+Hosted Server v0.3.1 and adds relay test coverage. Existing Client v0.2.0
+installations can use these hosted features without upgrading.
 
 Both connection methods use the same hosted service and require internet
 access. The stdio bridge relays the public tool schemas, results and card
@@ -78,6 +89,26 @@ American Coot in East Bay.
 The last two require a nonempty list. The bridge forwards the list for that
 call without saving it. Consult the hosted tool schemas for supported inputs.
 
+### Require a recent report of a target bird
+
+On the hosted service, set `require_recent_target` to `true` with
+`goal: "closest"` and one entry in `targets` that resolves to a single
+unambiguous species. The default is `false`. The service keeps only public
+hotspots with a report of that species at the same hotspot in the requested
+recent window, then ranks the remaining spots by Closest. Strict mode does
+not support New/Seen or a maximum one-way driving time. If complete coverage
+yields no matches, the result is empty. If coverage is incomplete or
+unavailable, the service reports that it cannot verify the result.
+
+### Time-zone source credit
+
+When the hosted report uses a coordinate lookup to determine the
+destination's time zone, its result includes a report-level
+`timezone_boundary_notice` crediting Timezone Boundary Builder and
+OpenStreetMap contributors under ODbL 1.0. The credit can appear with an
+explicit trip date or an empty result. The stdio bridge relays the optional
+notice and card resources. Whether a host displays them depends on the host.
+
 ## Offline demo
 
 To try the synthetic demo, use the same stdio configuration with
@@ -94,8 +125,8 @@ returns Amber Lanternbird instead. Without a Life List, both birds appear.
 The demo uses a fixed seven-day synthetic evidence window and defaults to the
 fixture date `2026-10-10` when the trip date is omitted. It validates explicit
 dates and returns at most one balanced recommendation. No recommendation is
-returned if the filter leaves no evidence. Unsupported inputs such as
-`targets` are rejected.
+returned if the filter leaves no evidence. The demo rejects `targets` and
+`require_recent_target` and does not use geographic time-zone lookup.
 
 The package also includes the species-name and identity validation library.
 See the [synthetic taxonomy guide](birdingbuddy_public/taxonomy/README.md)
