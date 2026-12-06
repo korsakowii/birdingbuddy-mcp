@@ -2,6 +2,9 @@
 
 <!-- mcp-name: io.github.korsakowii/birdingbuddy-mcp-stdio -->
 
+[![Published PyPI version](https://img.shields.io/pypi/v/birdingbuddy-mcp)](https://pypi.org/project/birdingbuddy-mcp/)
+[Latest GitHub release](https://github.com/korsakowii/birdingbuddy-mcp/releases/latest)
+
 Plan birding outings using recent eBird evidence. Recent reports describe
 where birds have been reported. They cannot predict a sighting.
 
@@ -20,12 +23,33 @@ https://mcp.birdingbuddy.app/mcp
 ```
 
 **Stdio-only hosts:** use Python 3.13 or 3.14 and a current, patched uv.
-When the matching Client version is available on PyPI, set the host command
-to `uvx` with the arguments `--from`, `birdingbuddy-mcp@0.2.2`, and
-`birdingbuddy-stdio` in that order. The package also exposes the
-`birdingbuddy-mcp` command for tools that use the distribution name as
-the executable. Tool inputs sent through the live bridge are handled
-according to the [BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
+Configure the host to run:
+
+```sh
+uvx --from birdingbuddy-mcp birdingbuddy-stdio
+```
+
+Use `uvx` as the command and `--from`, `birdingbuddy-mcp`, and
+`birdingbuddy-stdio` as its arguments in that order. For a repeatable
+Client version, replace `birdingbuddy-mcp` with
+`birdingbuddy-mcp@<version>`, choosing a version already listed on
+[PyPI](https://pypi.org/project/birdingbuddy-mcp/#history). To also use
+the release's dependency lock, check out its Git tag before running
+`uv sync --locked --no-editable`.
+
+The package exposes `birdingbuddy-mcp` as an alias for the live command.
+The live bridge sends tool inputs to the Hosted Server under the
+[BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
+
+**Claude Desktop on Apple Silicon Macs:** choose a release with a
+`birdingbuddy-mcp-stdio-<version>-macos-arm64-binary.mcpb` asset in the
+[GitHub release list](https://github.com/korsakowii/birdingbuddy-mcp/releases).
+In Claude Desktop, open **Settings → Desktop app**, select **Manage** next
+to **Extensions**, then choose **Advanced settings → Install extension** and
+select the file. The bundle includes its Python runtime and starts in the
+offline Demo using synthetic data. Enter `live` in **Mode** to connect to the
+Hosted Server. If your chosen release has no MCPB attachment, use the PyPI
+stdio setup above.
 
 To install from a source checkout:
 
@@ -50,18 +74,11 @@ For example, on macOS or Linux:
 
 ### Client and server compatibility
 
-Client v0.2.2 adds standard Python distribution packaging for the same
-stdio bridge. Remote MCP continues to use the independent Hosted Server.
-
-The Client and Hosted Server have independent versions. Client v0.2.1
-documents the strict recent-target filter and optional time-zone credit in
-Hosted Server v0.3.1 and adds relay test coverage. Existing Client v0.2.0
-installations can use these hosted features without upgrading.
-
-Both connection methods use the same hosted service and require internet
-access. The stdio bridge relays the public tool schemas, results and card
-resources; card rendering depends on the host. The bridge uses the legacy
-handshake by default to give the hosted service more time to start. Set
+The Client and Hosted Server have independent versions. The release notes
+describe Client changes for each version. Remote MCP and the live stdio
+bridge use the same hosted service and require internet access. The bridge
+relays public tool schemas, results and card resources. Card rendering
+depends on the host. The bridge uses the legacy handshake by default to give the hosted service more time to start. Set
 `BIRDINGBUDDY_MCP_PROTOCOL=auto` in the local stdio process environment to try
 modern MCP. The SDK gives modern discovery 10 seconds. The first auto
 connection to an idle hosted service can time out because the service may
@@ -163,6 +180,8 @@ and network or proxy settings if startup fails.
 
 The source is [MIT licensed](LICENSE). Live eBird data is not covered by
 that license; see [third-party notices](THIRD_PARTY_NOTICES.md).
-Use [CITATION.cff](CITATION.cff) to cite the software.
+Use [CITATION.cff](CITATION.cff) to cite the software. See the
+[release history](https://github.com/korsakowii/birdingbuddy-mcp/releases)
+for version-specific changes.
 See [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) for feedback
 and vulnerability reporting.

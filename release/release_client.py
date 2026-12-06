@@ -31,12 +31,28 @@ def expected_files(version: str) -> dict[str, str]:
     return files
 
 
+def verify_install_examples(readme: str, notes: str, version: str) -> None:
+    """Keep evergreen instructions separate from version-specific install examples."""
+    quick_start = re.search(r"^## Quick start[ \t]*\n(.*?)(?=^## |\Z)", readme, re.MULTILINE | re.DOTALL)
+    default = rf"^uvx --from {PROJECT} birdingbuddy-stdio$"
+    if quick_start is None or not re.search(default, quick_start[1], re.MULTILINE):
+        raise ValueError("README Quick start must include the unpinned Client install command")
+    client_pin = rf"""\b{PROJECT}(?:@|==)(v?\d[^\s`'"<>)]*)"""
+    versioned_url = rf"(?:https://pypi\.org/project/{PROJECT}/|{re.escape(REPO)}/releases/(?:tag|download)/v?)\d"
+    if re.search(client_pin, quick_start[1]) or re.search(versioned_url, quick_start[1]):
+        raise ValueError("README Quick start must use version-neutral Client install examples and links")
+    for pin in re.findall(rf"""\buvx[ \t]+--from(?:=|[ \t]+)["']?{client_pin}""", notes):
+        if pin.removeprefix("v").rstrip(".") != version:
+            raise ValueError(f"Release notes install example pins {pin}; Client version is {version}")
+
+
 def verify_source(version: str) -> None:
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
     lock = tomllib.loads(Path("uv.lock").read_text())
     locked, = (entry for entry in lock["package"] if entry["source"] == {"editable": "."})
     descriptor = json.loads(Path("server.json").read_bytes())
     citation = Path("CITATION.cff").read_text().splitlines()
+    readme = Path("README.md").read_text()
     dates = [line.removeprefix("date-released: ") for line in citation if line.startswith("date-released: ")]
     if (
         [project["name"], locked["name"]] != [PROJECT, PROJECT]
@@ -46,7 +62,7 @@ def verify_source(version: str) -> None:
         or date.fromisoformat(dates[0]).isoformat() != dates[0]
         or project["scripts"].get("birdingbuddy-stdio") != "birdingbuddy_public.live:main"
         or project["scripts"].get(PROJECT) != project["scripts"]["birdingbuddy-stdio"]
-        or f"<!-- mcp-name: {REGISTRY_NAME} -->" not in Path("README.md").read_text()
+        or f"<!-- mcp-name: {REGISTRY_NAME} -->" not in readme
     ):
         raise ValueError("Client metadata, release date or installed console entry disagrees")
     if (
@@ -60,6 +76,8 @@ def verify_source(version: str) -> None:
         }]
     ):
         raise ValueError("Registry descriptor must cover exactly the matching Client stdio package")
+    notes = Path(f"release/v{project['version']}.md").read_text()
+    verify_install_examples(readme, notes, project["version"])
     validate_schema(descriptor)
 
 
