@@ -1,0 +1,40 @@
+{
+  "manifest_version": "0.3",
+  "name": "birdingbuddy-mcp-stdio-macos-arm64",
+  "display_name": "BirdingBuddy for Apple Silicon",
+  "version": "@CLIENT_VERSION@",
+  "description": "Run BirdingBuddy on an Apple Silicon Mac with its own Python and dependencies.",
+  "long_description": "Offline demo uses synthetic loopback data and is the default for this candidate. Live mode requires internet access and forwards tool inputs to mcp.birdingbuddy.app.",
+  "author": {
+    "name": "BirdingBuddy",
+    "url": "https://github.com/korsakowii"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/korsakowii/birdingbuddy-mcp"
+  },
+  "homepage": "https://birdingbuddy.app/",
+  "documentation": "https://github.com/korsakowii/birdingbuddy-mcp/tree/v@CLIENT_VERSION@",
+  "privacy_policies": ["https://birdingbuddy.app/web/privacy"],
+  "license": "MIT",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/python/bin/python3.13",
+    "mcp_config": {
+      "command": "${__dirname}/server/python/bin/python3.13",
+      "args": ["-I", "-S", "-B", "${__dirname}/server/main.py", "${user_config.mode}"]
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin"]
+  },
+  "user_config": {
+    "mode": {
+      "type": "string",
+      "title": "Mode",
+      "description": "Enter demo for offline synthetic results or live to send planning requests to BirdingBuddy.",
+      "default": "demo",
+      "required": false
+    }
+  }
+}

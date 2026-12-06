@@ -32,8 +32,6 @@ def expected_files(version: str) -> dict[str, str]:
 
 
 def verify_source(version: str) -> None:
-    from jsonschema.validators import validator_for
-
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
     lock = tomllib.loads(Path("uv.lock").read_text())
     locked, = (entry for entry in lock["package"] if entry["source"] == {"editable": "."})
@@ -62,12 +60,35 @@ def verify_source(version: str) -> None:
         }]
     ):
         raise ValueError("Registry descriptor must cover exactly the matching Client stdio package")
+    validate_schema(descriptor)
+
+
+def validate_schema(descriptor: dict) -> None:
+    import jsonschema
+
     with urlopen(SCHEMA, timeout=30) as response:
         raw_schema = response.read()
     if hashlib.sha256(raw_schema).hexdigest() != SCHEMA_SHA256:
         raise ValueError("Registry schema digest changed")
     schema = json.loads(raw_schema)
-    validator_for(schema)(schema).validate(descriptor)
+    jsonschema.validators.validator_for(schema)(schema).validate(descriptor)
+
+
+def with_mcpb(descriptor: dict, version: str, digest: str) -> dict:
+    from release_assets import asset_names
+
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Expected approved MCPB SHA-256")
+    if descriptor["version"] != version or len(descriptor["packages"]) != 1:
+        raise ValueError("Expected the frozen single-package stdio descriptor")
+    _, name = asset_names(version)
+    package = {
+        "registryType": "mcpb",
+        "identifier": f"{REPO}/releases/download/v{version}/{name}",
+        "fileSha256": digest,
+        "transport": {"type": "stdio"},
+    }
+    return {**descriptor, "packages": [*descriptor["packages"], package]}
 
 
 def read_pypi(version: str, expected: dict[str, str]) -> set[str]:
@@ -111,12 +132,22 @@ def read_pypi(version: str, expected: dict[str, str]) -> set[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("source", "plan-pypi", "verify-pypi"))
+    parser.add_argument("mode", choices=("source", "plan-pypi", "verify-pypi", "registry-mcpb"))
     parser.add_argument("version")
+    parser.add_argument("--descriptor", type=Path)
     args = parser.parse_args()
     expected = expected_files(args.version)
     if args.mode == "source":
         verify_source(args.version)
+    elif args.mode == "registry-mcpb":
+        from release_assets import approval
+
+        if args.descriptor is None:
+            parser.error("--descriptor is required for registry-mcpb")
+        descriptor = json.loads(args.descriptor.read_text())
+        combined = with_mcpb(descriptor, args.version, approval(os.environ["MCPB_APPROVAL"])[-1])
+        validate_schema(combined)
+        args.descriptor.write_text(json.dumps(combined, indent=2) + "\n")
     else:
         present = read_pypi(args.version, expected)
         missing = set(expected) - present
