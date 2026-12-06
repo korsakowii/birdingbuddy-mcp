@@ -10,51 +10,221 @@
 [![Standalone MCP CI on main][badge-ci]][badge-link-ci]\
 [![Zenodo DOI for all Client releases][badge-doi]][badge-link-doi]
 
-Plan birding outings using recent eBird evidence. Recent reports describe
-where birds have been reported. They cannot predict a sighting.
+**Ask BirdingBuddy. Discover your next birding adventure.**
 
-This repository contains the open-source, MIT-licensed BirdingBuddy MCP Client.
-It includes a stdio bridge for MCP hosts and a synthetic offline demo.
-The closed-source [BirdingBuddy](https://birdingbuddy.app/) Hosted Server
-provides the live tools and report generation as a separate service.
+Wondering which wetland to explore this weekend, where to look for your next
+life bird, or whether a favorite species has been reported nearby?
+BirdingBuddy connects your AI assistant to recent eBird observations to help
+you discover hotspots, check target species, and plan outings. Recent reports
+are evidence of past observations, not a guarantee of future sightings.
+
+This repository contains the open-source, MIT-licensed BirdingBuddy MCP Client:
+a local stdio bridge to the hosted birding service and a reproducible offline
+demo. For live birding without local installation, use Remote MCP directly.
+
+[Try it live](#try-it-live-in-claude-desktop) · [Try the offline demo](#offline-demo) ·
+[Explore BirdingBuddy](https://birdingbuddy.app/) · [Get started](#quick-start) ·
+[Releases](https://github.com/korsakowii/birdingbuddy-mcp/releases/latest)
 
 ## Quick start
 
-**Remote MCP (recommended):** add this Streamable HTTP endpoint to a
-compatible MCP host. No sign-in is required for the four public tools.
+| Choose your connection | Best for |
+| --- | --- |
+| [Remote MCP](#remote-mcp-recommended) | Live birding in a compatible AI assistant, without local installation |
+| [Claude Desktop extension](#claude-desktop-on-apple-silicon) | Local installation on Apple Silicon Macs |
+| [PyPI / stdio](#stdio-compatible-hosts) | Local MCP integrations and developer-controlled hosts |
+| [Source checkout](#development) | Development, testing and reproducibility |
+
+### Remote MCP (recommended)
+
+Add this Streamable HTTP endpoint to a compatible MCP host. No sign-in is
+required for the four public tools.
 
 ```text
 https://mcp.birdingbuddy.app/mcp
 ```
 
-**Stdio-only hosts:** use Python 3.13 or 3.14 and a current, patched uv.
-Configure the host to run:
+Then [try a live request](#try-a-live-request).
+
+### Claude Desktop on Apple Silicon
+
+1. Choose a release with a `birdingbuddy-mcp-stdio-<version>-macos-arm64-binary.mcpb`
+   attachment in the [GitHub release list](https://github.com/korsakowii/birdingbuddy-mcp/releases).
+2. In Claude Desktop, open **Settings → Desktop app**, select **Manage** next
+   to **Extensions**, then choose **Advanced settings → Install extension**
+   and select the file.
+3. Follow the [Live mode steps](#try-it-live-in-claude-desktop) below, or keep
+   the default mode to [try the offline demo](#offline-demo).
+
+#### Try it live in Claude Desktop
+
+Already installed the extension? Start your next real birding adventure:
+
+1. Open **Settings → Desktop app → Extensions → Manage**.
+2. Select the installed **BirdingBuddy for Apple Silicon** extension and open
+   its configuration.
+3. In **Mode**, replace `demo` with `live` and save. The extension reconnects
+   using the hosted service.
+4. Start a fresh Claude conversation and [try a live request](#try-a-live-request).
+   Check that Claude uses the BirdingBuddy extension.
+
+To return to synthetic offline data, change **Mode** back to `demo`, save,
+and start a fresh conversation. Live mode requires internet access and sends
+request inputs to the hosted service under the
+[BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
+
+| Mode | Data | Network |
+| --- | --- | --- |
+| `demo` (default) | Synthetic fixture data | Offline |
+| `live` | Recent birding evidence from the hosted service | Internet required |
+
+The bundle includes its Python runtime. If your selected release has no MCPB
+attachment, use the PyPI stdio setup below. Live mode connects to the hosted birding engine.
+
+### Stdio-compatible hosts
+
+Use Python 3.13 or 3.14 and a current, patched uv. Configure your MCP host
+to launch the live bridge:
 
 ```sh
 uvx --from birdingbuddy-mcp birdingbuddy-stdio
 ```
 
-Use `uvx` as the command and `--from`, `birdingbuddy-mcp`, and
-`birdingbuddy-stdio` as its arguments in that order. For a repeatable
-Client version, replace `birdingbuddy-mcp` with
-`birdingbuddy-mcp@<version>`, choosing a version already listed on
+For hosts that accept an `mcpServers` JSON configuration:
+
+```json
+{
+  "mcpServers": {
+    "birdingbuddy": {
+      "command": "uvx",
+      "args": ["--from", "birdingbuddy-mcp", "birdingbuddy-stdio"]
+    }
+  }
+}
+```
+
+The package also exposes `birdingbuddy-mcp` as an alias for the live command.
+See [Development](#development) for version pinning and locked installations.
+
+### Try a live request
+
+> Where should I go birding in the East Bay today?
+
+Use Remote MCP or a local Client in Live mode. A successful response can
+provide ranked hotspots and recent evidence; it may instead report no matches
+or unavailable evidence. Card rendering depends on your host.
+Live connections send tool inputs to the hosted service under the
+[BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
+
+## What you can do
+
+| Adventure | Example request |
+| --- | --- |
+| Explore somewhere new | Where can I go birding in East Bay? |
+| Look for a favorite bird | Is there recent evidence of American Coot in East Bay? |
+| Plan your next outing | Which hotspot should I visit this weekend? |
+
+Supply a trip date as `YYYY-MM-DD`, or omit it for today's date at the
+destination. If no location is shared, provide a city or public landmark.
+
+## Offline demo
+
+Try the same local integration with invented taxonomy and evidence for Lantern
+Marsh. No account or API key is needed. For the Desktop extension, select
+`demo`. For a stdio host, use `birdingbuddy-stdio-demo` as the executable:
+
+```sh
+uvx --from birdingbuddy-mcp birdingbuddy-stdio-demo
+```
+
+In your assistant, try:
+
+> Let’s explore Lantern Marsh.
+
+The demo can suggest Lantern Marsh Lookout, with fictional reports of Amber
+Lanternbird and Moss Lanternbird. It uses a fixed fixture date when you omit
+the trip date. Life List filters may leave no matching evidence. The demo
+rejects `targets` and `require_recent_target` and does not use geographic
+time-zone lookup.
+
+## Public tools
+
+| Tool | Purpose |
+| --- | --- |
+| `search_places` | Find supported birding destinations. |
+| `resolve_targets` | Resolve bird names and target groups. |
+| `check_species_evidence` | Check recent evidence for target birds. |
+| `find_birding_opportunities` | Rank hotspots using recent evidence and planning preferences. |
+
+These tools are available through Remote MCP and the live stdio bridge.
+Consult the hosted tool schemas for supported inputs.
+
+### Personalization
+
+`find_birding_opportunities` accepts a request-scoped `life_list` and
+`life_list_filter`: `all` (default), `new_only`, or `seen_only`.
+The last two require a nonempty list. The bridge forwards the list for that
+call without saving it.
+
+### Require a recent report of a target bird
+
+On the hosted service, set `require_recent_target` to `true` with
+`goal: "closest"` and one entry in `targets` that resolves to a single
+unambiguous species. The default is `false`. The service keeps only public
+hotspots with a report of that species at the same hotspot in the requested
+recent window, then ranks the remaining spots by Closest. Strict mode does
+not support New/Seen or a maximum one-way driving time. If complete coverage
+yields no matches, the result is empty. If coverage is incomplete or
+unavailable, the service reports that it cannot verify the result.
+
+### Time-zone source credit
+
+When the hosted report uses a coordinate lookup to determine the
+destination's time zone, its result includes a report-level
+`timezone_boundary_notice` crediting Timezone Boundary Builder and
+OpenStreetMap contributors under ODbL 1.0. The credit can appear with an
+explicit trip date or an empty result. The stdio bridge relays the optional
+notice and card resources. Whether a host displays them depends on the host.
+
+## Compatibility and troubleshooting
+
+The Client and Hosted Server have independent versions. The release notes
+describe Client changes for each version. Remote MCP and the live stdio
+bridge use the same hosted service and require internet access. The bridge
+relays public tool schemas, results and card resources. Card rendering
+depends on the host. The bridge uses the legacy handshake by default to give
+the hosted service more time to start. Set `BIRDINGBUDDY_MCP_PROTOCOL=auto` in the local stdio process environment to try
+modern MCP. The SDK gives modern discovery 10 seconds. The first auto
+connection to an idle hosted service can time out because the service may
+take about a minute to start. If that happens, wait about a minute and
+reconnect manually, or keep the legacy default. Auto mode uses the legacy
+handshake only after the upstream explicitly reports that discovery is
+unsupported or advertises a compatible legacy version.
+
+The bridge can relay three planning templates: plan a birding trip, find a
+target species, and prepare a hotspot visit. Prompt discovery and rendering
+require the hosted service to advertise prompts and allow anonymous prompt
+access. Native prompt menus depend on the host.
+
+With auto negotiation and a modern host that declares standard MCP Form
+support, the bridge can relay a destination selection when the hosted
+service offers one. A confirmed selection resumes the original request once.
+With a legacy connection or a host that does not support forms, clarify
+ambiguous places in conversation. Platform-specific forms and Tasks are
+outside this bridge's supported feature set.
+
+For live connections, shared rate and concurrency limits apply. For HTTP
+429, follow any supplied wait time before retrying manually. HTTP 403 can
+come from the service or an intermediary; check host error details, stderr
+and network or proxy settings if startup fails.
+
+## Development
+
+For a repeatable Client version, replace `birdingbuddy-mcp` with
+`birdingbuddy-mcp@<version>` in the uvx command, choosing a version listed on
 [PyPI](https://pypi.org/project/birdingbuddy-mcp/#history). To also use
 the release's dependency lock, check out its Git tag before running
 `uv sync --locked --no-editable`.
-
-The package exposes `birdingbuddy-mcp` as an alias for the live command.
-The live bridge sends tool inputs to the Hosted Server under the
-[BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
-
-**Claude Desktop on Apple Silicon Macs:** choose a release with a
-`birdingbuddy-mcp-stdio-<version>-macos-arm64-binary.mcpb` asset in the
-[GitHub release list](https://github.com/korsakowii/birdingbuddy-mcp/releases).
-In Claude Desktop, open **Settings → Desktop app**, select **Manage** next
-to **Extensions**, then choose **Advanced settings → Install extension** and
-select the file. The bundle includes its Python runtime and starts in the
-offline Demo using synthetic data. Enter `live` in **Mode** to connect to the
-Hosted Server. If your chosen release has no MCPB attachment, use the PyPI
-stdio setup above.
 
 To install from a source checkout:
 
@@ -77,98 +247,6 @@ For example, on macOS or Linux:
 }
 ```
 
-### Client and server compatibility
-
-The Client and Hosted Server have independent versions. The release notes
-describe Client changes for each version. Remote MCP and the live stdio
-bridge use the same hosted service and require internet access. The bridge
-relays public tool schemas, results and card resources. Card rendering
-depends on the host. The bridge uses the legacy handshake by default to give the hosted service more time to start. Set
-`BIRDINGBUDDY_MCP_PROTOCOL=auto` in the local stdio process environment to try
-modern MCP. The SDK gives modern discovery 10 seconds. The first auto
-connection to an idle hosted service can time out because the service may
-take about a minute to start. If that happens, wait about a minute and
-reconnect manually, or keep the legacy default. Auto mode uses the legacy
-handshake only after the upstream explicitly reports that discovery is
-unsupported or advertises a compatible legacy version.
-
-The bridge can relay three planning templates: plan a birding trip, find a
-target species, and prepare a hotspot visit. Prompt discovery and rendering
-require the hosted service to advertise prompts and allow anonymous prompt
-access. Native prompt menus depend on the host.
-
-With auto negotiation and a modern host that declares standard MCP Form
-support, the bridge can relay a destination selection when the hosted
-service offers one. A confirmed selection resumes the original request once.
-With a legacy connection or a host that does not support forms, clarify
-ambiguous places in conversation. Platform-specific forms and Tasks are
-outside this bridge's supported feature set.
-
-## Public tools
-
-| Tool | Purpose |
-| --- | --- |
-| `search_places` | Find supported birding destinations. |
-| `resolve_targets` | Resolve bird names and target groups. |
-| `check_species_evidence` | Check recent evidence for target birds. |
-| `find_birding_opportunities` | Rank hotspots using recent evidence and planning preferences. |
-
-Try: "Where should I go birding in East Bay today? Give me one
-recommendation using reports from the last seven days." Supply an explicit trip
-date as `YYYY-MM-DD`, or omit it for today's date at the destination. Ask for a
-city or public landmark if no location was shared. For species evidence, try
-American Coot in East Bay.
-
-`find_birding_opportunities` accepts a request-scoped `life_list` and
-`life_list_filter`: `all` (default), `new_only`, or `seen_only`.
-The last two require a nonempty list. The bridge forwards the list for that
-call without saving it. Consult the hosted tool schemas for supported inputs.
-
-### Require a recent report of a target bird
-
-On the hosted service, set `require_recent_target` to `true` with
-`goal: "closest"` and one entry in `targets` that resolves to a single
-unambiguous species. The default is `false`. The service keeps only public
-hotspots with a report of that species at the same hotspot in the requested
-recent window, then ranks the remaining spots by Closest. Strict mode does
-not support New/Seen or a maximum one-way driving time. If complete coverage
-yields no matches, the result is empty. If coverage is incomplete or
-unavailable, the service reports that it cannot verify the result.
-
-### Time-zone source credit
-
-When the hosted report uses a coordinate lookup to determine the
-destination's time zone, its result includes a report-level
-`timezone_boundary_notice` crediting Timezone Boundary Builder and
-OpenStreetMap contributors under ODbL 1.0. The credit can appear with an
-explicit trip date or an empty result. The stdio bridge relays the optional
-notice and card resources. Whether a host displays them depends on the host.
-
-## Offline demo
-
-To try the synthetic demo, use the same stdio configuration with
-`birdingbuddy-stdio-demo` as the executable instead. It starts a local
-loopback gateway and uses invented taxonomy and evidence for Lantern Marsh.
-No account or API key is needed. Call `find_birding_opportunities` with:
-
-```json
-{"destination":"Lantern Marsh","requested_date":"2026-10-10","life_list":["Amber Lanternbird"],"life_list_filter":"new_only"}
-```
-
-The demo returns Moss Lanternbird as `New for you`. With `seen_only`, it
-returns Amber Lanternbird instead. Without a Life List, both birds appear.
-The demo uses a fixed seven-day synthetic evidence window and defaults to the
-fixture date `2026-10-10` when the trip date is omitted. It validates explicit
-dates and returns at most one balanced recommendation. No recommendation is
-returned if the filter leaves no evidence. The demo rejects `targets` and
-`require_recent_target` and does not use geographic time-zone lookup.
-
-The package also includes the species-name and identity validation library.
-See the [synthetic taxonomy guide](birdingbuddy_public/taxonomy/README.md)
-for configuring `BIRDINGBUDDY_TAXONOMY_DIR` before importing it.
-
-## Tests and limitations
-
 After the initial dependency installation from PyPI, the demo and tests
 can run without external network access:
 
@@ -176,10 +254,9 @@ can run without external network access:
 uv run --offline --locked --no-editable python -m pytest -q
 ```
 
-For live connections, shared rate and concurrency limits apply. For HTTP
-429, follow any supplied wait time before retrying manually. HTTP 403 can
-come from the service or an intermediary; check host error details, stderr
-and network or proxy settings if startup fails.
+The package also includes the species-name and identity validation library.
+See the [synthetic taxonomy guide](birdingbuddy_public/taxonomy/README.md)
+for configuring `BIRDINGBUDDY_TAXONOMY_DIR` before importing it.
 
 ## License, citation and support
 
