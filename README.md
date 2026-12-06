@@ -1,5 +1,7 @@
 # BirdingBuddy MCP
 
+<!-- mcp-name: io.github.korsakowii/birdingbuddy-mcp-stdio -->
+
 Plan birding outings using recent eBird evidence. Recent reports describe
 where birds have been reported. They cannot predict a sighting.
 
@@ -17,7 +19,15 @@ compatible MCP host. No sign-in is required for the four public tools.
 https://mcp.birdingbuddy.app/mcp
 ```
 
-**Stdio-only hosts:** install Python 3.13 or 3.14 and uv, then run:
+**Stdio-only hosts:** use Python 3.13 or 3.14 and a current, patched uv.
+When the matching Client version is available on PyPI, set the host command
+to `uvx` with the arguments `--from`, `birdingbuddy-mcp@0.2.2`, and
+`birdingbuddy-stdio` in that order. The package also exposes the
+`birdingbuddy-mcp` command for tools that use the distribution name as
+the executable. Tool inputs sent through the live bridge are handled
+according to the [BirdingBuddy privacy policy](https://birdingbuddy.app/web/privacy).
+
+To install from a source checkout:
 
 ```sh
 git clone https://github.com/korsakowii/birdingbuddy-mcp.git
@@ -39,6 +49,9 @@ For example, on macOS or Linux:
 ```
 
 ### Client and server compatibility
+
+Client v0.2.2 adds standard Python distribution packaging for the same
+stdio bridge. Remote MCP continues to use the independent Hosted Server.
 
 The Client and Hosted Server have independent versions. Client v0.2.1
 documents the strict recent-target filter and optional time-zone credit in

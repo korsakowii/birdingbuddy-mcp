@@ -37,13 +37,23 @@ def test_exported_endpoint_and_release_metadata_agree():
     descriptor = json.loads((root / "server.json").read_text(encoding="utf-8"))
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert PUBLIC_MCP_URL == endpoint
-    assert descriptor["remotes"] == [{"type": "streamable-http", "url": endpoint}]
+    assert "remotes" not in descriptor
+    assert descriptor["name"] == "io.github.korsakowii/birdingbuddy-mcp-stdio"
+    assert f"<!-- mcp-name: {descriptor['name']} -->" in readme
     assert f"\n{endpoint}\n" in readme
     assert "onrender.com/mcp" not in readme
 
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
     assert project["name"] == "birdingbuddy-mcp"
+    assert descriptor["packages"] == [{
+        "registryType": "pypi",
+        "identifier": project["name"],
+        "version": project["version"],
+        "runtimeHint": "uvx",
+        "transport": {"type": "stdio"},
+    }]
+    assert project["scripts"][project["name"]] == project["scripts"]["birdingbuddy-stdio"]
     (locked_project,) = (
         package for package in lock["package"] if package.get("source") == {"editable": "."}
     )

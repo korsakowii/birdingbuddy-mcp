@@ -1,0 +1,133 @@
+"""Validate Client release inputs and read public PyPI distribution metadata."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import tomllib
+from datetime import date
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+PROJECT = "birdingbuddy-mcp"
+REGISTRY_NAME = "io.github.korsakowii/birdingbuddy-mcp-stdio"
+REPO = "https://github.com/korsakowii/birdingbuddy-mcp"
+SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
+SCHEMA_SHA256 = "3fba09590c99f61735d234822279f4223fab9e300c0a81e81c91ab62a4114de0"
+
+
+def expected_files(version: str) -> dict[str, str]:
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+        raise ValueError("Release version must be a final X.Y.Z version")
+    files = {
+        f"birdingbuddy_mcp-{version}-py3-none-any.whl": os.environ["WHEEL_SHA256"],
+        f"birdingbuddy_mcp-{version}.tar.gz": os.environ["SDIST_SHA256"],
+    }
+    if any(not re.fullmatch(r"[a-f0-9]{64}", value) for value in files.values()):
+        raise ValueError("Expected lowercase SHA-256 digests")
+    return files
+
+
+def verify_source(version: str) -> None:
+    from jsonschema.validators import validator_for
+
+    project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+    lock = tomllib.loads(Path("uv.lock").read_text())
+    locked, = (entry for entry in lock["package"] if entry["source"] == {"editable": "."})
+    descriptor = json.loads(Path("server.json").read_bytes())
+    citation = Path("CITATION.cff").read_text().splitlines()
+    dates = [line.removeprefix("date-released: ") for line in citation if line.startswith("date-released: ")]
+    if (
+        [project["name"], locked["name"]] != [PROJECT, PROJECT]
+        or [project["version"], locked["version"], descriptor["version"]] != [version] * 3
+        or f'version: "{version}"' not in citation
+        or len(dates) != 1
+        or date.fromisoformat(dates[0]).isoformat() != dates[0]
+        or project["scripts"].get("birdingbuddy-stdio") != "birdingbuddy_public.live:main"
+        or project["scripts"].get(PROJECT) != project["scripts"]["birdingbuddy-stdio"]
+        or f"<!-- mcp-name: {REGISTRY_NAME} -->" not in Path("README.md").read_text()
+    ):
+        raise ValueError("Client metadata, release date or installed console entry disagrees")
+    if (
+        descriptor.get("$schema") != SCHEMA
+        or descriptor["name"] != REGISTRY_NAME
+        or descriptor.get("repository") != {"source": "github", "url": REPO, "id": "1477029166"}
+        or "remotes" in descriptor
+        or descriptor["packages"] != [{
+            "registryType": "pypi", "identifier": PROJECT, "version": version,
+            "runtimeHint": "uvx", "transport": {"type": "stdio"},
+        }]
+    ):
+        raise ValueError("Registry descriptor must cover exactly the matching Client stdio package")
+    with urlopen(SCHEMA, timeout=30) as response:
+        raw_schema = response.read()
+    if hashlib.sha256(raw_schema).hexdigest() != SCHEMA_SHA256:
+        raise ValueError("Registry schema digest changed")
+    schema = json.loads(raw_schema)
+    validator_for(schema)(schema).validate(descriptor)
+
+
+def read_pypi(version: str, expected: dict[str, str]) -> set[str]:
+    try:
+        with urlopen(f"https://pypi.org/pypi/{PROJECT}/{version}/json", timeout=30) as response:
+            release = json.load(response)
+    except HTTPError as failure:
+        if failure.code == 404:
+            return set()
+        raise
+
+    info = release["info"]
+    if (
+        info["name"] != PROJECT
+        or info["version"] != version
+        or f"mcp-name: {REGISTRY_NAME}" not in info["description"]
+        or not release["urls"]
+    ):
+        raise ValueError("PyPI identity, version or ownership marker does not match")
+
+    present = set()
+    for asset in release["urls"]:
+        filename = asset["filename"]
+        url = urlsplit(asset["url"])
+        if (
+            filename in present
+            or filename not in expected
+            or asset["digests"]["sha256"] != expected[filename]
+            or asset["yanked"]
+            or url.scheme != "https"
+            or url.netloc != "files.pythonhosted.org"
+        ):
+            raise ValueError(f"Conflicting public PyPI file: {filename}")
+        with urlopen(asset["url"], timeout=30) as response:
+            digest = hashlib.file_digest(response, "sha256").hexdigest()
+        if digest != expected[filename]:
+            raise ValueError(f"PyPI download digest mismatch: {filename}")
+        present.add(filename)
+    return present
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("source", "plan-pypi", "verify-pypi"))
+    parser.add_argument("version")
+    args = parser.parse_args()
+    expected = expected_files(args.version)
+    if args.mode == "source":
+        verify_source(args.version)
+    else:
+        present = read_pypi(args.version, expected)
+        missing = set(expected) - present
+        if args.mode == "verify-pypi" and missing:
+            raise SystemExit("Public PyPI is missing: " + ", ".join(sorted(missing)))
+        if args.mode == "plan-pypi":
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+                for label, name in zip(("wheel", "sdist"), expected, strict=True):
+                    output.write(f"missing_{label}={str(name in missing).lower()}\n")
+        print(f"Verified {len(present)} of {len(expected)} public PyPI distribution files")
+
+
+if __name__ == "__main__":
+    main()

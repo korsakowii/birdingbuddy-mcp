@@ -62,6 +62,7 @@ SERVICE_NAME = "birdingbuddy-api"
 OTLP_ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_ENDPOINT"
 OTLP_HEADERS_ENV = "OTEL_EXPORTER_OTLP_HEADERS"
 OTEL_SERVICE_NAME_ENV = "OTEL_SERVICE_NAME"
+RENDER_INSTANCE_ID_ENV = "RENDER_INSTANCE_ID"
 
 try:  # OpenTelemetry is an optional dependency.
     from opentelemetry import trace as _otel_trace
@@ -158,7 +159,13 @@ def setup_tracing() -> bool:
         )
 
         configured_service_name = service_name()
-        resource = Resource.create({"service.name": configured_service_name})
+        resource_attributes = {"service.name": configured_service_name}
+        # Distinguish instance lifetimes so capacity panels never sum memory
+        # across restarts or replicas (#2782). Render sets this per instance.
+        instance_id = os.environ.get(RENDER_INSTANCE_ID_ENV, "").strip()
+        if instance_id:
+            resource_attributes["service.instance.id"] = instance_id
+        resource = Resource.create(resource_attributes)
         provider = TracerProvider(resource=resource)
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         _otel_trace.set_tracer_provider(provider)

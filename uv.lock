@@ -1,10 +1,13 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.14'",
     "python_full_version < '3.14'",
 ]
+
+[manifest]
+build-constraints = [{ name = "setuptools", specifier = "==84.2.1", hashes = ["sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"] }]
 
 [[package]]
 name = "annotated-types"
@@ -39,7 +42,7 @@ wheels = [
 
 [[package]]
 name = "birdingbuddy-mcp"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },

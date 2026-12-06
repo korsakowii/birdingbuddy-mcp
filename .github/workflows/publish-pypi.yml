@@ -1,0 +1,332 @@
+name: Release MCP Client
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Approved public tag commit (full SHA)
+        required: true
+        type: string
+      build_epoch:
+        description: SOURCE_DATE_EPOCH used by the approved package build
+        required: true
+        type: string
+      wheel_sha256:
+        description: Approved wheel SHA-256
+        required: true
+        type: string
+      sdist_sha256:
+        description: Approved normalized sdist SHA-256
+        required: true
+        type: string
+      source_sha256:
+        description: Approved GitHub source archive SHA-256
+        required: true
+        type: string
+      publish_pypi:
+        description: Authorize the PyPI stage
+        type: boolean
+        default: false
+      publish_github:
+        description: Authorize the GitHub Release stage
+        type: boolean
+        default: false
+      publish_registry:
+        description: Authorize the separately protected stdio Registry stage
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: client-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APPROVED_COMMIT: ${{ inputs.commit }}
+  SOURCE_DATE_EPOCH: ${{ inputs.build_epoch }}
+  WHEEL_SHA256: ${{ inputs.wheel_sha256 }}
+  SDIST_SHA256: ${{ inputs.sdist_sha256 }}
+  SOURCE_SHA256: ${{ inputs.source_sha256 }}
+  CLIENT_REPOSITORY: korsakowii/birdingbuddy-mcp
+
+jobs:
+  prepare:
+    if: github.repository == 'korsakowii/birdingbuddy-mcp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ref.outputs.version }}
+      missing_wheel: ${{ steps.pypi.outputs.missing_wheel }}
+      missing_sdist: ${{ steps.pypi.outputs.missing_sdist }}
+      registry_sha256: ${{ steps.package.outputs.registry_sha256 }}
+      notes_sha256: ${{ steps.package.outputs.notes_sha256 }}
+      artifact_id: ${{ steps.payload.outputs.artifact-id }}
+    steps:
+      - name: Require the approved version tag
+        id: ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_COMMIT" ]]
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[1-9][0-9]{9}$ ]]
+          for digest in "$WHEEL_SHA256" "$SDIST_SHA256" "$SOURCE_SHA256"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          done
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the tag to the default branch's reviewed workflow
+        shell: bash
+        env:
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_COMMIT" ]]
+          [[ "$(git rev-parse "refs/tags/v$VERSION^{commit}")" == "$APPROVED_COMMIT" ]]
+          git merge-base --is-ancestor "$APPROVED_COMMIT" origin/main
+          git diff --exit-code "$APPROVED_COMMIT" origin/main -- .github/workflows/publish-pypi.yml
+
+      - name: Install the verified build frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/build-tools"
+          printf '%s\n' 'uv==0.13.13 --hash=sha256:282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde' > "$RUNNER_TEMP/build-tools.txt"
+          "$RUNNER_TEMP/build-tools/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes -r "$RUNNER_TEMP/build-tools.txt"
+          echo "$RUNNER_TEMP/build-tools/bin" >> "$GITHUB_PATH"
+
+      - name: Reproduce and verify all approved release files
+        id: package
+        shell: bash
+        env:
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/client-release"
+          mkdir -p "$OUT/dist" "$OUT/github" "$OUT/registry"
+          wheel="birdingbuddy_mcp-$VERSION-py3-none-any.whl"
+          sdist="birdingbuddy_mcp-$VERSION.tar.gz"
+          source="birdingbuddy-mcp-$VERSION.tar.gz"
+          git -c tar.umask=002 archive --format=tar --prefix="birdingbuddy-mcp-$VERSION/" "$APPROVED_COMMIT" | gzip -n > "$OUT/github/$source"
+          cp "release/v$VERSION.md" "$OUT/github/notes.md"
+          cp server.json "$OUT/registry/server.json"
+          uv --preview-features build-dependency-hashes build --python 3.13.18 --no-sources --require-build-hashes --out-dir "$RUNNER_TEMP/build"
+          mv "$RUNNER_TEMP/build/$wheel" "$OUT/dist/$wheel"
+          uv run --no-project --python 3.13.18 python release/normalize_mcp_sdist.py \
+            "$RUNNER_TEMP/build/$sdist" "$OUT/dist/$sdist" --epoch "$SOURCE_DATE_EPOCH"
+          (
+            cd "$OUT"
+            printf '%s  %s\n' "$WHEEL_SHA256" "dist/$wheel" "$SDIST_SHA256" "dist/$sdist" \
+              "$SOURCE_SHA256" "github/$source" | sha256sum --check --strict
+          )
+          uv run --locked --no-dev --no-editable --python 3.13.18 python release/release_client.py source "$VERSION"
+          printf 'registry_sha256=%s\n' "$(sha256sum "$OUT/registry/server.json" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          printf 'notes_sha256=%s\n' "$(sha256sum "$OUT/github/notes.md" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Check which PyPI files already match
+        id: pypi
+        env:
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: python3 release/release_client.py plan-pypi "$VERSION"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: payload
+        with:
+          name: client-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/client-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  pypi:
+    needs: prepare
+    if: inputs.publish_pypi && (needs.prepare.outputs.missing_wheel == 'true' || needs.prepare.outputs.missing_sdist == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          merge-multiple: true
+          path: incoming
+      - name: Verify the exact distributions and select only missing files
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MISSING_WHEEL: ${{ needs.prepare.outputs.missing_wheel }}
+          MISSING_SDIST: ${{ needs.prepare.outputs.missing_sdist }}
+        run: |
+          set -euo pipefail
+          wheel="birdingbuddy_mcp-$VERSION-py3-none-any.whl"
+          sdist="birdingbuddy_mcp-$VERSION.tar.gz"
+          [[ "$(find incoming/dist -mindepth 1 | wc -l)" -eq 2 ]]
+          printf '%s  %s\n' "$WHEEL_SHA256" "incoming/dist/$wheel" "$SDIST_SHA256" "incoming/dist/$sdist" | sha256sum --check --strict
+          mkdir outgoing
+          if [[ "$MISSING_WHEEL" == true ]]; then mv "incoming/dist/$wheel" outgoing/; fi
+          if [[ "$MISSING_SDIST" == true ]]; then mv "incoming/dist/$sdist" outgoing/; fi
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: outgoing/
+          skip-existing: false
+
+  verify-pypi:
+    needs: [prepare, pypi]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.pypi.result == 'success' || needs.pypi.result == 'skipped') &&
+      (inputs.publish_pypi || inputs.publish_github || inputs.publish_registry)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Verify published PyPI metadata, ownership and downloaded distributions
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 release/release_client.py verify-pypi "$VERSION"
+
+  github:
+    needs: [prepare, verify-pypi]
+    if: >-
+      !cancelled() && inputs.publish_github && needs.prepare.result == 'success' &&
+      needs.verify-pypi.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          merge-multiple: true
+          path: incoming
+      - name: Create or verify the exact source Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NOTES_SHA256: ${{ needs.prepare.outputs.notes_sha256 }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          asset="birdingbuddy-mcp-$VERSION.tar.gz"
+          title="BirdingBuddy MCP Client $tag"
+          notes="incoming/github/notes.md"
+          printf '%s  %s\n' "$SOURCE_SHA256" "incoming/github/$asset" "$NOTES_SHA256" "$notes" | sha256sum --check --strict
+          gh api "repos/$CLIENT_REPOSITORY/commits/$tag" --jq .sha | grep -Fx "$APPROVED_COMMIT"
+
+          # Only a 404 is permission to create a previously unseen release.
+          response="$RUNNER_TEMP/github-release.json"
+          url="https://api.github.com/repos/$CLIENT_REPOSITORY/releases/tags/$tag"
+          status="$(curl -sS -o "$response" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$url")"
+          if [[ "$status" == 404 ]]; then
+            # A failed earlier creation can leave a draft unserved by the tag endpoint.
+            existing="$(gh api --paginate "repos/$CLIENT_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")"
+            [[ -z "$existing" ]]
+            gh release create --repo "$CLIENT_REPOSITORY" --verify-tag "$tag" "incoming/github/$asset" \
+              --title "$title" --notes-file "$notes"
+            gh api "repos/$CLIENT_REPOSITORY/releases/tags/$tag" > "$response"
+          else
+            [[ "$status" == 200 ]]
+          fi
+          jq -e --arg tag "$tag" --arg title "$title" --rawfile notes "$notes" \
+            --arg asset "$asset" --arg digest "sha256:$SOURCE_SHA256" \
+            '.tag_name == $tag and .name == $title and (.body | sub("\\n$"; "")) == ($notes | sub("\\n$"; "")) and
+             .draft == false and .prerelease == false and (.assets | length == 1) and
+             .assets[0].name == $asset and .assets[0].digest == $digest' "$response" >/dev/null
+          mkdir readback
+          curl -fsSL "https://github.com/$CLIENT_REPOSITORY/releases/download/$tag/$asset" -o "readback/$asset"
+          printf '%s  %s\n' "$SOURCE_SHA256" "readback/$asset" | sha256sum --check --strict
+
+  registry:
+    needs: [prepare, verify-pypi]
+    if: >-
+      !cancelled() && inputs.publish_registry && needs.prepare.result == 'success' &&
+      needs.verify-pypi.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: mcp-registry-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          merge-multiple: true
+          path: incoming
+      - name: Scope the descriptor and check for an existing Client version
+        id: existing
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          DESCRIPTOR_SHA256: ${{ needs.prepare.outputs.registry_sha256 }}
+        run: |
+          set -euo pipefail
+          descriptor=incoming/registry/server.json
+          printf '%s  %s\n' "$DESCRIPTOR_SHA256" "$descriptor" | sha256sum --check --strict
+          jq -e --arg v "$VERSION" '
+            .name == "io.github.korsakowii/birdingbuddy-mcp-stdio" and .version == $v and
+            (has("remotes") | not) and .packages == [{
+              registryType:"pypi", identifier:"birdingbuddy-mcp", version:$v,
+              runtimeHint:"uvx", transport:{type:"stdio"}
+            }]' "$descriptor" >/dev/null
+          url="https://registry.modelcontextprotocol.io/v0.1/servers/io.github.korsakowii%2Fbirdingbuddy-mcp-stdio/versions/$VERSION?include_deleted=true"
+          status="$(curl -sS -o "$RUNNER_TEMP/registry-readback.json" -w '%{http_code}' "$url")"
+          if [[ "$status" == 404 ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$status" == 200 ]]
+          fi
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        if: steps.existing.outputs.publish == 'true'
+        with:
+          cosign-release: v3.0.5
+      - name: Verify the Registry publisher and register using GitHub OIDC
+        if: steps.existing.outputs.publish == 'true'
+        shell: bash
+        env:
+          DESCRIPTOR_SHA256: ${{ needs.prepare.outputs.registry_sha256 }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cp incoming/registry/server.json "$work/server.json"
+          cd "$work"
+          printf '%s  server.json\n' "$DESCRIPTOR_SHA256" | sha256sum --check --strict
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base=https://github.com/modelcontextprotocol/registry/releases/download/v1.8.21
+          curl -fsSL "$base/$archive" -o "$archive"
+          curl -fsSL "$base/$archive.sigstore.json" -o "$archive.sigstore.json"
+          printf '%s  %s\n' ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59 "$archive" | sha256sum --check --strict
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity 'https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/v1.8.21' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$archive"
+          tar xzf "$archive" mcp-publisher
+          ./mcp-publisher login github-oidc --registry=https://registry.modelcontextprotocol.io
+          ./mcp-publisher publish
+
+      - name: Compare exact public Registry metadata
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/io.github.korsakowii%2Fbirdingbuddy-mcp-stdio/versions/$VERSION?include_deleted=true" -o "$RUNNER_TEMP/registry-readback.json"
+          jq -e --slurpfile expected incoming/registry/server.json '
+            .server == $expected[0] and ._meta["io.modelcontextprotocol.registry/official"].status == "active"
+          ' "$RUNNER_TEMP/registry-readback.json" >/dev/null
