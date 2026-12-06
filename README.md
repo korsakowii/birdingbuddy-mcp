@@ -2,8 +2,13 @@
 
 <!-- mcp-name: io.github.korsakowii/birdingbuddy-mcp-stdio -->
 
-[![Published PyPI version](https://img.shields.io/pypi/v/birdingbuddy-mcp)](https://pypi.org/project/birdingbuddy-mcp/)
-[Latest GitHub release](https://github.com/korsakowii/birdingbuddy-mcp/releases/latest)
+[![Published PyPI version][badge-pypi]][badge-link-pypi]
+[![Latest GitHub release version][badge-release]][badge-link-release]
+[![Repository license][badge-license]][badge-link-license]
+[![Python requirement for the published PyPI package][badge-python]][badge-link-python]
+[![Zenodo DOI for all Client releases][badge-doi]][badge-link-doi]
+[![Standalone MCP CI on main][badge-ci]][badge-link-ci]
+[![Latest published stdio MCP Registry version][badge-mcp-registry]][badge-link-mcp-registry]
 
 Plan birding outings using recent eBird evidence. Recent reports describe
 where birds have been reported. They cannot predict a sighting.
@@ -185,3 +190,19 @@ Use [CITATION.cff](CITATION.cff) to cite the software. See the
 for version-specific changes.
 See [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) for feedback
 and vulnerability reporting.
+
+[badge-pypi]: https://img.shields.io/pypi/v/birdingbuddy-mcp?style=flat&label=PyPI&labelColor=414C45&color=D3E9E1
+[badge-release]: https://img.shields.io/github/v/release/korsakowii/birdingbuddy-mcp?style=flat&label=Release&labelColor=414C45&color=D6E6F8
+[badge-license]: https://img.shields.io/github/license/korsakowii/birdingbuddy-mcp?style=flat&label=License&labelColor=414C45&color=E1EDD2
+[badge-python]: https://img.shields.io/badge/dynamic/json?style=flat&label=Python&labelColor=414C45&color=F4DCD3&url=https%3A%2F%2Fpypi.org%2Fpypi%2Fbirdingbuddy-mcp%2Fjson&query=%24.info.requires_python
+[badge-doi]: https://img.shields.io/badge/dynamic/json?style=flat&label=DOI&labelColor=414C45&color=ECDCE3&url=https%3A%2F%2Fapi.datacite.org%2Fdois%2F10.5281%2Fzenodo.24888497&query=%24.data.attributes.doi
+[badge-ci]: https://img.shields.io/github/actions/workflow/status/korsakowii/birdingbuddy-mcp/pull-requests.yml?style=flat&label=CI&labelColor=414C45&color=E1E7E2&branch=main
+[badge-mcp-registry]: https://img.shields.io/badge/dynamic/json?style=flat&label=MCP+Registry&labelColor=414C45&color=D3E9E1&url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0.1%2Fservers%2Fio.github.korsakowii%252Fbirdingbuddy-mcp-stdio%2Fversions%2Flatest&query=%24.server.version&prefix=v
+
+[badge-link-pypi]: https://pypi.org/project/birdingbuddy-mcp/
+[badge-link-release]: https://github.com/korsakowii/birdingbuddy-mcp/releases/latest
+[badge-link-license]: https://github.com/korsakowii/birdingbuddy-mcp/blob/main/LICENSE
+[badge-link-python]: https://pypi.org/pypi/birdingbuddy-mcp/json
+[badge-link-doi]: https://doi.org/10.5281/zenodo.24888497
+[badge-link-ci]: https://github.com/korsakowii/birdingbuddy-mcp/actions/workflows/pull-requests.yml?query=branch%3Amain
+[badge-link-mcp-registry]: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.korsakowii%2Fbirdingbuddy-mcp-stdio/versions/latest
