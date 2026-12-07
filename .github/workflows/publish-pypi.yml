@@ -170,7 +170,7 @@ jobs:
           VERSION: ${{ steps.ref.outputs.version }}
         run: python3 release/release_client.py plan-pypi "$VERSION"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: payload
         with:
           name: client-release-${{ github.run_attempt }}
@@ -479,7 +479,7 @@ jobs:
           printf 'run=%s\nattempt=%s\nid=%s\nsha256=%s\nworkflow_sha=%s\narchive_sha256=%s\n' \
             "$run" "$attempt" "$id" "$sha256" "$head" "$archive_sha256" >> "$GITHUB_OUTPUT"
         # The metadata checks do not consume payloads or require release write access.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.build_mcpb
         id: payload
         with:
@@ -509,7 +509,7 @@ jobs:
           path: frozen-source
       - name: Build, audit and run the exact offline Demo
         run: bash release/mcpb/build.sh "$PWD/frozen-source/source.tar.gz" "$RUNNER_TEMP/mcpb"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: candidate
         with:
           name: mcpb-candidate-${{ inputs.mcpb_version }}-${{ github.run_attempt }}
