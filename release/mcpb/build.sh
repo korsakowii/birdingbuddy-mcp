@@ -92,7 +92,8 @@ done
 cmp "$work/first.mcpb" "$work/second.mcpb"
 cp "$work/first.mcpb" "$out/$asset"
 cp "$packaging/package.json" "$packaging/package-lock.json" "$work/tools/"
-npm --prefix "$work/tools" ci --ignore-scripts --no-audit --no-fund
+# macOS temporary paths can go through /var; npm ci needs the physical tool directory.
+(cd -P "$work/tools" && npm ci --ignore-scripts --no-audit --no-fund)
 mcpb="$work/tools/node_modules/.bin/mcpb"
 if [[ "$(node --version)" != v24.23.0 || "$("$mcpb" --version)" != 2.1.2 ]]; then
   echo 'The installed MCPB validator or Node version differs from the approved toolchain.' >&2
