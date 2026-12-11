@@ -62,6 +62,8 @@ def test_exported_endpoint_and_release_metadata_agree():
     citation = (root / "CITATION.cff").read_text(encoding="utf-8").splitlines()
     assert f'version: "{project["version"]}"' in citation
     assert version(project["name"]) == project["version"]
+    assert live.UPSTREAM_CLIENT.version == project["version"]
+    assert (root / "birdingbuddy_public/version.txt").read_bytes() == f"{project['version']}\n".encode("ascii")
 
     # GitHub releases must not start a separate PyPI upload without approval.
     assert not (root / ".github" / "workflows" / "publish.yml").exists()

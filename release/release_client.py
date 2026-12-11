@@ -46,6 +46,15 @@ def verify_install_examples(readme: str, notes: str, version: str) -> None:
             raise ValueError(f"Release notes install example pins {pin}; Client version is {version}")
 
 
+def verify_cline_install_doc(readme: str, guide: Path) -> None:
+    if (
+        "](llms-install.md)" not in readme
+        or not guide.is_file()
+        or not guide.read_text(encoding="utf-8").strip()
+    ):
+        raise ValueError("Client source must include the linked, nonempty Cline installation guide")
+
+
 def verify_source(version: str) -> None:
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
     lock = tomllib.loads(Path("uv.lock").read_text())
@@ -57,6 +66,8 @@ def verify_source(version: str) -> None:
     if (
         [project["name"], locked["name"]] != [PROJECT, PROJECT]
         or [project["version"], locked["version"], descriptor["version"]] != [version] * 3
+        or not Path("birdingbuddy_public/version.txt").is_file()
+        or Path("birdingbuddy_public/version.txt").read_bytes() != f"{version}\n".encode("ascii")
         or f'version: "{version}"' not in citation
         or len(dates) != 1
         or date.fromisoformat(dates[0]).isoformat() != dates[0]
@@ -78,6 +89,7 @@ def verify_source(version: str) -> None:
         raise ValueError("Registry descriptor must cover exactly the matching Client stdio package")
     notes = Path(f"release/v{project['version']}.md").read_text()
     verify_install_examples(readme, notes, project["version"])
+    verify_cline_install_doc(readme, Path("llms-install.md"))
     validate_schema(descriptor)
 
 

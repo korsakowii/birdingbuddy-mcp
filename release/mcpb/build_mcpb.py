@@ -38,14 +38,21 @@ def members(path):
 
 
 def source_entries(source, version):
+    runtime_version_seen = False
     for parts, payload in members(source):
         if len(parts) < 2 or parts[0] != f"birdingbuddy-mcp-{version}":
             continue
         relative = "/".join(parts[1:])
+        if relative == "birdingbuddy_public/version.txt":
+            if runtime_version_seen or payload != f"{version}\n".encode("ascii"):
+                raise ValueError("Client runtime version mismatch or duplicate")
+            runtime_version_seen = True
         if parts[1] in CLIENT_PACKAGES:
             yield "server/client/" + relative, payload
         elif relative in CLIENT_RECORDS:
             yield "client-records/" + relative, payload
+    if not runtime_version_seen:
+        raise ValueError("Missing Client runtime version")
 
 
 def runtime_entries(runtime, full):

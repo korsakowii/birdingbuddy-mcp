@@ -1,3 +1,25 @@
 {
-  "ambiguous_aliases": [{"alias": "双灯翎"}]
+  "ambiguous_aliases": [
+    {
+      "alias": "双灯翎"
+    }
+  ],
+  "identity_audit": {
+    "schema_version": 1,
+    "sources": {
+      "chinese_species_mapping.json": {
+        "sha256": "7d936a3d684cc3b05d4b50f1bfc6c9eb3fa1c598b3c604c9b24b6a6e13302f35",
+        "accepted_sorted_positions": [
+          0,
+          1
+        ]
+      },
+      "chinese_wikidata_supplement.json": {
+        "sha256": "14b9f07a293b809d0e6ff10037c324463a90f4539fc79981a2953d72eac21ebd",
+        "accepted_sorted_positions": [
+          0
+        ]
+      }
+    }
+  }
 }

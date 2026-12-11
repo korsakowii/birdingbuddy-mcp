@@ -1,5 +1,16 @@
 {
   "alias_entries": {
-    "云灯翎": {"canonical_common_name": "Cloud Lanternbird", "source": "wikidata"}
-  }
+    "云灯翎": {
+      "canonical_common_name": "Cloud Lanternbird",
+      "source": "wikidata",
+      "species_code": "syncld"
+    }
+  },
+  "species_index": [
+    {
+      "species_code": "syncld",
+      "canonical_common_name": "Cloud Lanternbird",
+      "scientific_name": "Lucerna nubis"
+    }
+  ]
 }

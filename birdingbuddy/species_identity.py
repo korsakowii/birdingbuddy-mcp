@@ -7,18 +7,22 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from birdingbuddy._species_compatibility import (
+    ADDITIONAL_SPLIT_CANDIDATES,
     EQUIVALENT_CODE_GROUPS,
     HISTORICAL_ENGLISH_ALIASES,
+    HISTORICAL_SPECIES_SPLITS,
+    LIFE_LIST_COMPOSITE_FALLBACKS,
+    SPLIT_DESCENDANTS,
     PRODUCTION_REGRESSION_SAMPLES as PRODUCTION_REGRESSION_SAMPLES,
 )
 from birdingbuddy.common_name_normalization import (
     common_name_token_variants,
     normalize_common_name_token,
 )
-from birdingbuddy.taxonomy import TaxonomyIndex, resolve_term
+from birdingbuddy.taxonomy import TaxonomyIndex, resolve_exact_term, resolve_term
 
 _DEFAULT_TAXONOMY_DIR = Path(__file__).resolve().parents[1] / "data" / "taxonomy"
 
@@ -39,6 +43,75 @@ def _load_artifact() -> Dict[str, Any]:
     if not path.exists():
         return {"report_as": {}, "slash_expansion": {}, "english_aliases": {}}
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def _split_identities() -> Dict[str, str]:
+    """Map documented split names and codes to a parent or one exact child."""
+    terms = {}
+    for parent, aliases in HISTORICAL_SPECIES_SPLITS.items():
+        terms.update({normalize_matching_token(term): parent for term in aliases | {parent}})
+        for child, names in SPLIT_DESCENDANTS.get(parent, {}).items():
+            terms.update({normalize_matching_token(term): child for term in names | {child}})
+    return terms
+
+
+def historical_split_identity(value: str) -> Optional[str]:
+    return _split_identities().get(normalize_matching_token(value))
+
+
+def _slash_spellings(value: str) -> Set[FrozenSet[str]]:
+    """Expand shared leading or trailing words in a slash label."""
+    parts = [normalize_matching_token(part).split() for part in value.split("/")]
+    if len(parts) < 2 or not all(parts):
+        return set()
+    longest = max(parts, key=len)
+    return {
+        frozenset(" ".join(part) for part in parts),
+        frozenset(" ".join(longest[:len(longest) - len(part)] + part) for part in parts),
+        frozenset(" ".join(part + longest[len(part):]) for part in parts),
+    }
+
+
+@lru_cache(maxsize=1)
+def _split_slash_spellings() -> Dict[FrozenSet[str], FrozenSet[str]]:
+    parents: Dict[FrozenSet[str], Set[str]] = {}
+    for parent, aliases in HISTORICAL_SPECIES_SPLITS.items():
+        for alias in aliases:
+            for spelling in _slash_spellings(alias):
+                parents.setdefault(spelling, set()).add(parent)
+    return {spelling: frozenset(codes) for spelling, codes in parents.items()}
+
+
+def historical_split_slash_parents(value: str) -> Set[str]:
+    """Keep documented slash candidates uncertain, independent of label order."""
+    spellings = _slash_spellings(value)
+    registered = _split_slash_spellings()
+    whole_entry = {code for spelling in spellings for code in registered.get(spelling, ())}
+    if whole_entry:
+        return whole_entry
+
+    # An unsupported composite can still contain a known split taxon. Its
+    # mention is insufficient to establish a definite observation.
+    mentioned = {
+        historical_split_identity(term) for spelling in spellings for term in spelling
+    }
+    return {
+        parent for parent in HISTORICAL_SPECIES_SPLITS
+        if parent in mentioned or mentioned.intersection(SPLIT_DESCENDANTS.get(parent, {}))
+    }
+
+
+def is_unresolved_split(code: Optional[str]) -> bool:
+    return code in HISTORICAL_SPECIES_SPLITS
+
+
+def effective_report_as(code: str, report_as: str) -> str:
+    """Apply the split's current identity even with a pre-split taxonomy."""
+    split_code = historical_split_identity(code)
+    if split_code:
+        return split_code if code != split_code else ""
+    return "" if is_unresolved_split(report_as) else report_as
 
 
 @lru_cache(maxsize=1)
@@ -122,7 +195,7 @@ def _manual_equivalent_codes() -> Dict[str, FrozenSet[str]]:
     return {code: frozenset(values) for code, values in result.items()}
 
 
-def expand_species_code(code: str) -> FrozenSet[str]:
+def expand_species_code(code: str, *, include_slash: bool = True) -> FrozenSet[str]:
     norm = (code or "").strip().lower()
     if not norm:
         return frozenset()
@@ -133,15 +206,15 @@ def expand_species_code(code: str) -> FrozenSet[str]:
         if not current or current in expanded:
             continue
         expanded.add(current)
-        report_as = _report_as_map().get(current)
+        # Slash links are useful elsewhere, but cannot connect a documented
+        # split parent to a child or let a broader slash connect two children.
+        report_as = effective_report_as(current, _report_as_map().get(current, ""))
         if report_as and report_as not in expanded:
             pending.append(report_as)
-        for related in _slash_expansion().get(current, ()):
-            if related not in expanded:
-                pending.append(related)
-        for related in _slash_parent_map().get(current, ()):
-            if related not in expanded:
-                pending.append(related)
+        if include_slash and not historical_split_identity(current):
+            for related in _slash_expansion().get(current, frozenset()) | _slash_parent_map().get(current, frozenset()):
+                if related not in expanded and not historical_split_identity(related):
+                    pending.append(related)
         for related in _manual_equivalent_codes().get(current, ()):
             if related not in expanded:
                 pending.append(related)
@@ -248,7 +321,7 @@ def _taxonomy_codes_for_term(term: str, taxonomy_index: Optional[TaxonomyIndex])
         code = str(resolution["species_code"]).lower()
         codes.add(code)
         record = taxonomy_index.record(code)
-        report_as = (record.get("report_as") or "").strip().lower()
+        report_as = effective_report_as(code, record.get("report_as") or "")
         if report_as:
             codes.add(report_as)
     for code in resolution.get("matched_codes") or []:
@@ -256,7 +329,7 @@ def _taxonomy_codes_for_term(term: str, taxonomy_index: Optional[TaxonomyIndex])
             normalized_code = str(code).lower()
             codes.add(normalized_code)
             record = taxonomy_index.record(normalized_code)
-            report_as = (record.get("report_as") or "").strip().lower()
+            report_as = effective_report_as(normalized_code, record.get("report_as") or "")
             if report_as:
                 codes.add(report_as)
     return codes
@@ -295,9 +368,103 @@ def collect_life_list_entry_codes(
 def expand_life_list_tokens(tokens: Set[str], entry_codes: Set[str]) -> Set[str]:
     expanded = set(tokens)
     for code in entry_codes:
-        for related in expand_species_code(code):
+        for related in expand_species_code(code, include_slash=False):
             expanded.add(related)
     return expanded
+
+
+LIFE_LIST_UNCERTAIN_PREFIX = "uncertain:"
+LIFE_LIST_NO_IDENTIFIED_ENTRIES = "life-list:no-identified-entries"
+NON_SPECIES_LIFE_LIST_CATEGORIES = {"slash", "spuh", "hybrid", "domestic"}
+
+
+def uncertain_life_list_tokens(candidates: Iterable[str]) -> Set[str]:
+    return {LIFE_LIST_UNCERTAIN_PREFIX + code for code in candidates}
+
+
+def life_list_composite(
+    term: str, taxonomy_index: Optional[TaxonomyIndex]
+) -> Optional[Tuple[str, Iterable[str]]]:
+    """Find the whole reportable taxon before considering any derived names."""
+    if taxonomy_index is not None:
+        record = taxonomy_index.record(term.strip())
+        if record and record.get("category") not in NON_SPECIES_LIFE_LIST_CATEGORIES:
+            return None
+        exact = resolve_exact_term(term, taxonomy_index) or {}
+        code = (exact.get("slash_taxon") or exact).get("species_code")
+        if code and taxonomy_index.record(code).get("category") in NON_SPECIES_LIFE_LIST_CATEGORIES:
+            return code, taxonomy_index.slash_children.get(code, ())
+        if exact:
+            return None
+    normalized = normalize_matching_token(term)
+    for code, (names, children) in LIFE_LIST_COMPOSITE_FALLBACKS.items():
+        if normalized == code or any(normalized == normalize_matching_token(name) for name in names):
+            return code, children
+    if normalized in _slash_expansion() and not _manual_equivalent_codes().get(normalized):
+        children = (
+            child for child in _slash_expansion()[normalized]
+            if taxonomy_index is not None
+            and taxonomy_index.record(child).get("category") == "species"
+        )
+        return normalized, children
+    return None
+
+
+def life_list_match(
+    species_code: str,
+    common_name: str,
+    scientific_name: str,
+    life_tokens: Set[str],
+    taxonomy_index: Optional[TaxonomyIndex] = None,
+) -> Optional[bool]:
+    """Return Seen or New only when the supplied identity evidence supports it."""
+    if not life_tokens:
+        return None
+    code = (species_code or "").strip().lower()
+    terms = (code,) if code else (common_name, scientific_name)
+    if any(life_list_composite(term, taxonomy_index) for term in terms if term):
+        return None
+    split_code = historical_split_identity(code)
+    if not code:
+        split_code = historical_split_identity(common_name) or historical_split_identity(scientific_name)
+    elif not split_code:
+        split_code = historical_split_identity(_report_as_map().get(code, ""))
+        if is_unresolved_split(split_code):
+            split_code = None
+    if is_unresolved_split(split_code):
+        return None
+    if split_code:
+        seen = (code and code in life_tokens) or split_code in life_tokens
+    else:
+        seen = _matches_unsplit_species(species_code, common_name, scientific_name, life_tokens)
+    if seen:
+        return True
+    candidate = split_code or code
+    if not candidate:
+        from birdingbuddy.species_aliases import archived_species_codes
+
+        if taxonomy_index is not None:
+            exact = resolve_exact_term(common_name, taxonomy_index)
+            if exact is None:
+                exact = resolve_exact_term(scientific_name, taxonomy_index)
+            candidate = (exact or {}).get("species_code") or ""
+        if not candidate:
+            codes = archived_species_codes(common_name) | archived_species_codes(scientific_name)
+            if len(codes) != 1:
+                return None
+            candidate = next(iter(codes))
+    if LIFE_LIST_NO_IDENTIFIED_ENTRIES in life_tokens or any(
+        LIFE_LIST_UNCERTAIN_PREFIX + related in life_tokens
+        for related in expand_species_code(candidate, include_slash=False)
+    ):
+        return None
+    if any(
+        parent in life_tokens and candidate in descendants
+        for parents in (SPLIT_DESCENDANTS, ADDITIONAL_SPLIT_CANDIDATES)
+        for parent, descendants in parents.items()
+    ):
+        return None
+    return False
 
 
 def species_matches_life_list(
@@ -305,6 +472,12 @@ def species_matches_life_list(
     common_name: str,
     scientific_name: str,
     life_tokens: Set[str],
+) -> bool:
+    return life_list_match(species_code, common_name, scientific_name, life_tokens) is True
+
+
+def _matches_unsplit_species(
+    species_code: str, common_name: str, scientific_name: str, life_tokens: Set[str],
 ) -> bool:
     if not life_tokens:
         return False
@@ -321,7 +494,10 @@ def species_matches_life_list(
         return False
     if code in life_tokens:
         return True
-    return any(related in life_tokens for related in expand_species_code(code))
+    return any(
+        related in life_tokens
+        for related in expand_species_code(code, include_slash=False)
+    )
 
 
 def audit_alias_entries(
@@ -361,8 +537,7 @@ def _resolve_report_target_code(code: str) -> str:
     norm = (code or "").strip().lower()
     if not norm:
         return ""
-    report_as = _report_as_map().get(norm)
-    return report_as or norm
+    return effective_report_as(norm, _report_as_map().get(norm, "")) or norm
 
 
 def identity_resolution_metadata(
@@ -377,6 +552,10 @@ def identity_resolution_metadata(
         return {}
     identity_code = _resolve_report_target_code(code)
     record = taxonomy_index.record(identity_code) if taxonomy_index is not None else {}
+    if historical_split_identity(code) and not record:
+        # Keep a legacy subspecies code and its names together when the
+        # installed taxonomy cannot describe the current species target.
+        identity_code = code
     return {
         "identity_species_code": identity_code,
         "identity_common_name": (
@@ -591,8 +770,13 @@ def run_full_catalog_audit(
         alias = case["alias"]
         report_code = case["report_species_code"]
         report_name = case["report_common_name"]
-        tokens, _ = build_life_list_tokens([alias], taxonomy_index)
-        if not species_matches_life_list(report_code, report_name, "", set(tokens)):
+        tokens, metadata = build_life_list_tokens([alias], taxonomy_index)
+        match = life_list_match(report_code, report_name, "", set(tokens))
+        expected_uncertainty = match is None and (
+            is_unresolved_split(report_code)
+            or metadata.get(alias, {}).get("match_type") == "ambiguous"
+        )
+        if match is not True and not expected_uncertainty:
             seen_new_mismatches += 1
             if len(issues) < max_issues:
                 issues.append(

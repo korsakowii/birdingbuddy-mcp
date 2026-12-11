@@ -7,8 +7,8 @@ authors:
     family-names: Yan
     orcid: "https://orcid.org/0009-0009-6979-1641"
 license: MIT
-version: "0.2.2"
-date-released: 2026-12-06
+version: "0.4.0"
+date-released: 2026-12-10
 url: https://github.com/korsakowii/birdingbuddy-mcp
 repository-code: https://github.com/korsakowii/birdingbuddy-mcp
 abstract: >-

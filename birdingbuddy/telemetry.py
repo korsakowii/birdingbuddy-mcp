@@ -17,10 +17,15 @@ from __future__ import annotations
 import logging
 import os
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
-from birdingbuddy.telemetry_attributes import duration_bucket, report_span_attributes
+from birdingbuddy.telemetry_attributes import (
+    REQUEST_ID_ATTRIBUTE,
+    duration_bucket,
+    report_span_attributes,
+)
 
 # Extra child-span attributes a caller may pass (already-safe, pre-derived count
 # buckets only). Anything outside this set is dropped — never raw text.
@@ -77,6 +82,11 @@ except Exception:  # pragma: no cover - exercised only when otel is absent
     _OTEL_AVAILABLE = False
 
 _TRACING_CONFIGURED = False
+
+# Bound only from the server-issued Web report ID, never from request headers.
+web_report_request_id: ContextVar[str | None] = ContextVar(
+    "web_report_request_id", default=None
+)
 
 
 class _NoopSpan:
@@ -187,6 +197,52 @@ def get_tracer():
     return _otel_trace.get_tracer("birdingbuddy.report")
 
 
+def current_span_context():
+    try:
+        if _OTEL_AVAILABLE:
+            context = _otel_trace.get_current_span().get_span_context()
+            if context.is_valid:
+                return context
+    except Exception:
+        pass  # Optional trace linkage must not prevent report preparation.
+    return None
+
+
+@contextmanager
+def goal_retry_span(request_id, origin, attempt):
+    # A later execution gets its own span and links back to the report, whose
+    # response and root span may already have ended.
+    if request_id is None:
+        yield
+        return
+    token = web_report_request_id.set(request_id)
+    stack = ExitStack()
+    try:
+        try:
+            stack.enter_context(get_tracer().start_as_current_span(
+                "report.goal_continuation.retry",
+                attributes={
+                    REQUEST_ID_ATTRIBUTE: request_id,
+                    "app.report.attempt": attempt,
+                },
+                links=[_otel_trace.Link(origin)] if _OTEL_AVAILABLE and origin else None,
+                record_exception=False,
+                set_status_on_exception=False,
+            ))
+        except Exception:
+            pass  # Trace setup is best effort; the business body runs once.
+        yield
+    finally:
+        try:
+            # Close only the tracing scope, not the business exception. Never
+            # let a tracing cleanup failure replace a result or cancellation.
+            stack.close()
+        except Exception:
+            pass
+        finally:
+            web_report_request_id.reset(token)
+
+
 def record_report_span(span, **kwargs: Any) -> None:
     """Apply privacy-safe attributes (and error status) to ``span``.
 
@@ -259,13 +315,13 @@ def record_report_phase_observation(
     attrs: Optional[Dict[str, Any]] = None,
     success: bool = True,
     error_type: Optional[str] = None,
-) -> None:
+) -> tuple[int, int] | None:
     """Record an aggregate child span for concurrently observed work.
 
     Use only when a normal context manager would require high-cardinality spans
     or restructuring the measured work. The caller supplies already-observed
     wall-clock bounds; attributes still pass through the same allowlist as
-    report_phase_span().
+    report_phase_span(). Return the sampled span's IDs for an existing log join.
     """
     try:
         start = int(started_epoch_ns)
@@ -294,10 +350,15 @@ def record_report_phase_observation(
                 for key, value in attrs.items():
                     if key in _ALLOWED_PHASE_ATTRS:
                         span.set_attribute(key, value)
+            if span.is_recording():
+                context = span.get_span_context()
+                if context.is_valid and context.trace_flags.sampled:
+                    return context.trace_id, context.span_id
         finally:
             span.end(end_time=end)
     except Exception as exc:  # pragma: no cover - defensive
         logger.debug("record_report_phase_observation suppressed error: %s", exc)
+    return None
 
 
 def reset_for_tests() -> None:

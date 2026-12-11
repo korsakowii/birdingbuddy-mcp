@@ -103,6 +103,9 @@ def verify(bundle, root, version):
             or manifest["compatibility"]["platforms"] != ["darwin"]
             or manifest["user_config"]["mode"]["default"] != "demo"):
         raise ValueError("Binary manifest, default Demo, privacy or version mismatch")
+    runtime_version = "server/client/birdingbuddy_public/version.txt"
+    if runtime_version not in files or (root / runtime_version).read_bytes() != f"{version}\n".encode("ascii"):
+        raise ValueError("Binary Client runtime version missing or mismatched")
     for license_file in ("client-records/LICENSE", "client-records/THIRD_PARTY_NOTICES.md",
                          "server/python/licenses/LICENSE.cpython.txt",
                          "server/python/licenses/LICENSE.openssl-3.txt"):

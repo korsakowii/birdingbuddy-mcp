@@ -9,11 +9,30 @@ override eBird aliases.
 """
 
 import json
+import os
+from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
-from typing import Dict, Mapping, Optional, Set
+from typing import Dict, Mapping, Optional, Set, Tuple
 
 from ._species_compatibility import LIFE_LIST_ALIASES
+from .common_name_normalization import normalize_common_name_token
 from .species_identity import taxonomy_data_path
+
+_CHINESE_ALIAS_AUDIT_ENV = "BIRDINGBUDDY_CHINESE_ALIAS_AUDIT_FILE"
+# This legacy API label pointed at Jungle Nightjar. Indian Nightjar is a
+# different species. A verified active-snapshot label can still resolve it.
+_WITHDRAWN_EBIRD_ALIASES = {"印度夜鹰"}
+# Existing public names for the nightjar regression contract. The official
+# eBird names and the IVPP species list corroborate the first two. Wikimedia
+# records the established alternate Common Nighthawk label under Chordeiles minor.
+# https://ivpp.cas.cn/sourcedb/zw/rck/yszj/200908/P020130115432722823136.pdf#page=14
+# https://commons.wikimedia.org/wiki/Category:Chordeiles_minor
+_VERIFIED_NIGHTJAR_ALIASES = {
+    "北美小夜鹰": ("compoo", "Phalaenoptilus nuttallii"),
+    "小灰眉夜鹰": ("lesnig", "Chordeiles acutipennis"),
+    "普通美洲夜鹰": ("comnig", "Chordeiles minor"),
+}
 
 # Hand-maintained Latin-script aliases not covered by taxonomy normalization alone.
 _MANUAL_ALIAS_ENTRIES = {
@@ -69,23 +88,85 @@ def chinese_wikidata_supplement_path() -> Path:
     """Return the configured Wikidata Chinese supplement mapping path."""
     return taxonomy_data_path("chinese_wikidata_supplement.json")
 
-def _load_generated_chinese_aliases(path: Optional[Path] = None) -> Dict[str, str]:
-    if path is None:
-        path = chinese_taxonomy_mapping_path()
+@lru_cache(maxsize=4)
+def _wikidata_coverage(path: Path) -> dict:
     if not path.exists():
         return {}
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    alias_entries = payload.get("alias_entries") or {}
-    aliases: Dict[str, str] = {}
-    for normalized_alias, record in alias_entries.items():
-        if not isinstance(record, dict):
-            continue
-        if not _is_cjk(normalized_alias):
-            continue
-        canonical = (record.get("canonical_common_name") or "").strip()
-        if canonical:
-            aliases[normalize_alias_key(normalized_alias)] = canonical
-    return aliases
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _audited_chinese_aliases(path: Path) -> Tuple[Dict[str, dict], Set[str]]:
+    if not path.exists():
+        return {}, set()
+    raw = path.read_bytes()
+    payload = json.loads(raw)
+    entries = payload.get("alias_entries") or {}
+    names = sorted(entries)
+    external = os.environ.get(_CHINESE_ALIAS_AUDIT_ENV)
+    if external:
+        try:
+            metadata = _wikidata_coverage(Path(external))
+        except (OSError, ValueError):
+            return {}, set()
+    else:
+        coverage = _wikidata_coverage(path.parent / "chinese_wikidata_coverage_delta.json")
+        metadata = coverage.get("identity_audit") or {}
+    if isinstance(metadata, dict) and metadata.get("schema_version") == 1:
+        if external and metadata.get("taxonomy_release") != "eBird v2026":
+            return {}, set()
+        sources = metadata.get("sources")
+        audit = sources.get(path.name) if isinstance(sources, dict) else None
+        if not isinstance(audit, dict):
+            return {}, set()
+        if sha256(raw).hexdigest() != audit.get("sha256"):
+            return {}, set()
+        accepted = audit.get("accepted_sorted_positions") or []
+        uncertain = audit.get("ambiguous_sorted_positions") or []
+        documented_renames = audit.get("documented_renames") or {}
+    elif (
+        not external
+        and path.name == "chinese_species_mapping.json"
+        and payload.get("provenance", {}).get("source") == "eBird API v2 ref/taxonomy/ebird"
+    ):
+        # The existing direct eBird API labels remain usable only when the
+        # active identity agrees. Uncorroborated Wikidata labels stay unknown.
+        accepted = [offset for offset, name in enumerate(names) if name not in _WITHDRAWN_EBIRD_ALIASES]
+        uncertain = []
+        documented_renames = {}
+    elif not external and path.name == "chinese_wikidata_supplement.json":
+        accepted, uncertain, documented_renames = [], [], {}
+    else:
+        return {}, set()
+    if not isinstance(accepted, list) or not isinstance(uncertain, list) or not isinstance(documented_renames, dict):
+        return {}, set()
+    if any(type(position) is not int or not 0 <= position < len(names)
+           for position in (*accepted, *uncertain)):
+        return {}, set()
+    archived_scientific = {
+        row["species_code"]: row["scientific_name"]
+        for row in payload.get("species_index") or []
+    }
+    if path.name == "chinese_wikidata_supplement.json":
+        accepted = sorted(set(accepted) | {
+            offset for offset, name in enumerate(names)
+            if (code := entries[name].get("species_code"))
+            and _VERIFIED_NIGHTJAR_ALIASES.get(name) == (code, archived_scientific.get(code))
+        })
+    candidates = {}
+    for position in accepted:
+        name = names[position]
+        entry = entries[name]
+        code = entry.get("species_code")
+        if _is_cjk(name) and code in archived_scientific:
+            candidates[normalize_alias_key(name)] = {
+                **entry,
+                "scientific_names": {archived_scientific[code], documented_renames.get(code)} - {None},
+            }
+    ambiguous = {
+        normalize_alias_key(names[position])
+        for position in uncertain
+    }
+    return candidates, ambiguous
 
 
 def _load_generated_ambiguous_aliases(path: Optional[Path] = None) -> Set[str]:
@@ -104,41 +185,10 @@ def _load_generated_ambiguous_aliases(path: Optional[Path] = None) -> Set[str]:
     return {key for key in keys if key}
 
 
-def _load_wikidata_supplement_aliases(
-    path: Optional[Path] = None,
-    *,
-    reserved_aliases: Optional[Mapping[str, str]] = None,
-) -> Dict[str, str]:
-    if path is None:
-        path = chinese_wikidata_supplement_path()
-    if not path.exists():
-        return {}
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    alias_entries = payload.get("alias_entries") or {}
-    reserved = reserved_aliases or {}
-    aliases: Dict[str, str] = {}
-    for normalized_alias, record in alias_entries.items():
-        if not isinstance(record, dict):
-            continue
-        if (record.get("source") or "").strip() != "wikidata":
-            continue
-        if not _is_cjk(normalized_alias):
-            continue
-        key = normalize_alias_key(normalized_alias)
-        if not key or key in reserved:
-            continue
-        canonical = (record.get("canonical_common_name") or "").strip()
-        if canonical:
-            aliases[key] = canonical
-    return aliases
-
-
 def _load_wikidata_ambiguous_aliases(path: Optional[Path] = None) -> Set[str]:
     if path is None:
         path = taxonomy_data_path("chinese_wikidata_coverage_delta.json")
-    if not path.exists():
-        return set()
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = _wikidata_coverage(path)
     ambiguous = payload.get("ambiguous_aliases") or []
     keys = {
         normalize_alias_key(entry.get("alias") or "")
@@ -146,6 +196,26 @@ def _load_wikidata_ambiguous_aliases(path: Optional[Path] = None) -> Set[str]:
         if isinstance(entry, dict)
     }
     return {key for key in keys if key}
+
+
+_AUDITED_EBIRD, _AUDITED_EBIRD_AMBIGUOUS = _audited_chinese_aliases(chinese_taxonomy_mapping_path())
+_AUDITED_WIKIDATA, _AUDITED_WIKIDATA_AMBIGUOUS = _audited_chinese_aliases(chinese_wikidata_supplement_path())
+AUDITED_CHINESE_ALIASES = {**_AUDITED_WIKIDATA, **_AUDITED_EBIRD}
+
+
+def audited_chinese_alias_code(term: str, index) -> Optional[str]:
+    """Require the active record to agree with the corroborated archive row."""
+    alias = AUDITED_CHINESE_ALIASES.get(normalize_alias_key(term))
+    if alias is None or index is None:
+        return None
+    code = alias["species_code"]
+    active = index.record(code)
+    if (
+        active.get("category") in {"", "species"}
+        and active.get("scientific_name") in alias["scientific_names"]
+    ):
+        return code
+    return None
 
 
 def build_species_alias_index(
@@ -156,12 +226,12 @@ def build_species_alias_index(
     """Build a normalized alias lookup table from manual and generated entries."""
     source = _MANUAL_ALIAS_ENTRIES if manual_entries is None else manual_entries
     generated = (
-        _load_generated_chinese_aliases()
+        {name: row["canonical_common_name"] for name, row in _AUDITED_EBIRD.items()}
         if generated_aliases is None
         else generated_aliases
     )
     supplemental = (
-        _load_wikidata_supplement_aliases(reserved_aliases=generated)
+        {name: row["canonical_common_name"] for name, row in _AUDITED_WIKIDATA.items()}
         if wikidata_aliases is None
         else wikidata_aliases
     )
@@ -187,6 +257,8 @@ def build_ambiguous_chinese_aliases() -> frozenset:
     keys = set()
     keys.update(_load_generated_ambiguous_aliases())
     keys.update(_load_wikidata_ambiguous_aliases())
+    keys.update(_AUDITED_EBIRD_AMBIGUOUS)
+    keys.update(_AUDITED_WIKIDATA_AMBIGUOUS)
     return frozenset(keys)
 
 
@@ -249,3 +321,23 @@ def common_name_for_species_code(species_code: str) -> Optional[str]:
         _SPECIES_CODE_COMMON_NAMES = build_species_code_common_names()
     code = str(species_code or "").strip().lower()
     return _SPECIES_CODE_COMMON_NAMES.get(code) if code else None
+
+
+@lru_cache(maxsize=1)
+def _archived_species_codes() -> Dict[str, Set[str]]:
+    """Known species names for explicitly pasted lists without a live index."""
+    path = chinese_taxonomy_mapping_path()
+    if not path.exists():
+        return {}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    names: Dict[str, Set[str]] = {}
+    for row in payload.get("species_index") or []:
+        for name in (row["canonical_common_name"], row.get("scientific_name")):
+            if name:
+                key = normalize_common_name_token(name)
+                names.setdefault(key, set()).add(row["species_code"])
+    return names
+
+
+def archived_species_codes(name: str) -> Set[str]:
+    return _archived_species_codes().get(normalize_common_name_token(name), set())

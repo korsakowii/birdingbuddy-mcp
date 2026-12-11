@@ -3,7 +3,7 @@
   "name": "io.github.korsakowii/birdingbuddy-mcp-stdio",
   "title": "BirdingBuddy MCP stdio Client",
   "description": "Run the BirdingBuddy stdio bridge locally to access the public birding trip-planning service.",
-  "version": "0.2.2",
+  "version": "0.4.0",
   "repository": {
     "url": "https://github.com/korsakowii/birdingbuddy-mcp",
     "source": "github",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "birdingbuddy-mcp",
-      "version": "0.2.2",
+      "version": "0.4.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

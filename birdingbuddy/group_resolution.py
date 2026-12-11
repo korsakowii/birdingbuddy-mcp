@@ -12,9 +12,10 @@ from typing import Any, Optional
 
 from .common_name_normalization import normalize_common_name_token
 from .species_aliases import (
-    AMBIGUOUS_CHINESE_ALIASES, SPECIES_ALIASES, normalize_alias_key,
+    AMBIGUOUS_CHINESE_ALIASES, AUDITED_CHINESE_ALIASES, BROAD_GROUP_ALIASES, SPECIES_ALIASES,
+    audited_chinese_alias_code, normalize_alias_key,
 )
-from .taxonomy import AMBIGUOUS, TaxonomyIndex
+from .taxonomy import AMBIGUOUS, TaxonomyIndex, resolve_localized_term
 
 # eBird familySciName is the authoritative membership field. Owls span both
 # Strigidae and Tytonidae; a single English-name substring cannot model that.
@@ -61,12 +62,20 @@ def _exact_species(term: str, index: Optional[TaxonomyIndex]) -> bool:
     if index is None:
         return False
     normalized = normalize_common_name_token(term)
-    alias = SPECIES_ALIASES.get(normalize_alias_key(term))
+    alias_key = normalize_alias_key(term)
+    if resolve_localized_term(term, index) is not None:
+        return alias_key not in BROAD_GROUP_ALIASES
+    alias = SPECIES_ALIASES.get(alias_key)
+    alias_code = (
+        audited_chinese_alias_code(term, index)
+        if alias_key in AUDITED_CHINESE_ALIASES
+        else index.by_common.get(normalize_common_name_token(alias or ""))
+    )
     codes = (
         term,
         index.by_common.get(normalized, ""),
         index.by_scientific.get(normalized, ""),
-        index.by_common.get(normalize_common_name_token(alias or ""), ""),
+        alias_code,
     )
     return any(
         index.record(code).get("category") in {"", "species"}
@@ -99,9 +108,15 @@ class _GroupNameSearch:
             for record in self.records
         ]
         for alias, canonical_name in SPECIES_ALIASES.items():
-            code = index.by_common.get(normalize_common_name_token(canonical_name))
+            if resolve_localized_term(alias, index) is not None:
+                continue
+            code = (audited_chinese_alias_code(alias, index) if alias in AUDITED_CHINESE_ALIASES
+                    else index.by_common.get(normalize_common_name_token(canonical_name)))
             if code and index.record(code).get("category") == "species":
                 self.names.append((normalize_common_name_token(alias), code))
+        for code in self.position_by_code:
+            for label in index.localized_names(code):
+                self.names.append((normalize_common_name_token(label["name"]), code))
         self.by_word = defaultdict(list)
         for name, code in self.names:
             for word in set(name.split()):

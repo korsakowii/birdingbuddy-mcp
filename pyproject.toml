@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "birdingbuddy-mcp"
-version = "0.2.2"
+version = "0.4.0"
 description = "BirdingBuddy public MCP stdio bridge and offline demo"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -31,7 +31,7 @@ include = ["birdingbuddy", "birdingbuddy_public"]
 namespaces = true
 
 [tool.setuptools.package-data]
-birdingbuddy_public = ["taxonomy/*.json", "taxonomy/README.md"]
+birdingbuddy_public = ["taxonomy/*.json", "taxonomy/README.md", "version.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

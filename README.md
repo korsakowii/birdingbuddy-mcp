@@ -44,6 +44,8 @@ required for the four public tools.
 https://mcp.birdingbuddy.app/mcp
 ```
 
+For Cline CLI or the Cline IDE extension, follow the
+[Cline installation and verification steps](llms-install.md).
 Then [try a live request](#try-a-live-request).
 
 ### Claude Desktop on Apple Silicon

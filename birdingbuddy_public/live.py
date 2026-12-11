@@ -10,6 +10,7 @@ import sys
 import time
 from dataclasses import dataclass
 from email.utils import format_datetime, parsedate_to_datetime
+from importlib.resources import files
 
 import httpx2
 
@@ -31,7 +32,10 @@ PROTOCOL_ENV = "BIRDINGBUDDY_MCP_PROTOCOL"
 DEFAULT_PROTOCOL = "legacy"
 FORM_PROTOCOL = "2026-07-28"
 REPORT_TOOL = "find_birding_opportunities"
-UPSTREAM_CLIENT = types.Implementation(name="BirdingBuddy stdio", version="0.2.0")
+CLIENT_VERSION = files("birdingbuddy_public").joinpath("version.txt").read_text(encoding="ascii").strip()
+if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", CLIENT_VERSION):
+    raise ValueError("Invalid Client runtime version")
+UPSTREAM_CLIENT = types.Implementation(name="BirdingBuddy stdio", version=CLIENT_VERSION)
 PLACE_INPUT = "destination"
 FORM_CAPACITY = 64
 FORM_TTL_SECONDS = 120

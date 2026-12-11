@@ -1,10 +1,24 @@
 {
   "alias_entries": {
-    "琥灯翎": {"canonical_common_name": "Amber Lanternbird"},
-    "苔灯翎": {"canonical_common_name": "Moss Lanternbird"}
+    "琥灯翎": {
+      "canonical_common_name": "Amber Lanternbird",
+      "species_code": "synamb"
+    },
+    "苔灯翎": {
+      "canonical_common_name": "Moss Lanternbird",
+      "species_code": "synmos"
+    }
   },
   "species_index": [
-    {"species_code": "synamb", "canonical_common_name": "Amber Lanternbird"},
-    {"species_code": "synmos", "canonical_common_name": "Moss Lanternbird"}
+    {
+      "species_code": "synamb",
+      "canonical_common_name": "Amber Lanternbird",
+      "scientific_name": "Lucerna ambra"
+    },
+    {
+      "species_code": "synmos",
+      "canonical_common_name": "Moss Lanternbird",
+      "scientific_name": "Lucerna muscus"
+    }
   ]
 }

@@ -20,16 +20,28 @@ from .common_name_normalization import (
 )
 from .species_aliases import (
     AMBIGUOUS_CHINESE_ALIASES,
+    AUDITED_CHINESE_ALIASES,
     BROAD_GROUP_ALIASES,
     SPECIES_ALIASES,
+    audited_chinese_alias_code,
+    archived_species_codes,
+    common_name_for_species_code,
     normalize_alias_key,
 )
 from .species_identity import (
+    LIFE_LIST_NO_IDENTIFIED_ENTRIES,
+    LIFE_LIST_UNCERTAIN_PREFIX,
+    effective_report_as,
     english_alias_codes_for_canonical_name,
     english_alias_for_input,
     expand_species_code,
     expand_life_list_tokens,
+    historical_split_identity,
+    historical_split_slash_parents,
     identity_resolution_metadata,
+    is_unresolved_split,
+    life_list_composite,
+    uncertain_life_list_tokens,
 )
 from .group_resolution import is_group_query, resolve_group
 from .taxonomy import (
@@ -39,6 +51,8 @@ from .taxonomy import (
     TaxonomyIndex,
     UNRESOLVED,
     UNRESOLVED_MESSAGE,
+    resolve_exact_term,
+    resolve_localized_term,
     resolve_term,
 )
 
@@ -96,10 +110,37 @@ def canonicalize_species_name(
             limitation=UNKNOWN_LIMITATION,
         )
 
+    split_code = historical_split_identity(original)
+    if split_code and not is_unresolved_split(split_code) and taxonomy_index is not None:
+        record = taxonomy_index.record(split_code)
+        if record.get("category") == "species":
+            return _result(
+                original=original,
+                canonical_common_name=record.get("common_name"),
+                matched_alias=original,
+                match_type=MATCH_EXACT_ALIAS,
+                confidence=CONFIDENCE_HIGH,
+                limitation=None,
+            )
+
     if is_group_query(original) and resolve_group(original, taxonomy_index):
         return _result(
             original=original, canonical_common_name=None, matched_alias=None,
             match_type="group", confidence=CONFIDENCE_HIGH, limitation=None,
+        )
+
+    localized = (
+        resolve_localized_term(original, taxonomy_index)
+        if normalized not in BROAD_GROUP_ALIASES else None
+    )
+    if localized is not None:
+        if localized["status"] == AMBIGUOUS:
+            return _ambiguous(original, limitation=AMBIGUOUS_LIMITATION,
+                              candidates=localized.get("matched_names") or [])
+        return _result(
+            original=original, canonical_common_name=localized["common_name"],
+            matched_alias=original, match_type=MATCH_EXACT_ALIAS,
+            confidence=CONFIDENCE_HIGH, limitation=None,
         )
 
     if normalized in BROAD_GROUP_ALIASES:
@@ -118,13 +159,16 @@ def canonicalize_species_name(
 
     if normalized in aliases:
         canonical = aliases[normalized]
+        if taxonomy_index is not None and alias_index is None and normalized in AUDITED_CHINESE_ALIASES:
+            code = audited_chinese_alias_code(original, taxonomy_index)
+            canonical = taxonomy_index.record(code).get("common_name") if code else None
         return _result(
             original=original,
             canonical_common_name=canonical,
             matched_alias=original,
-            match_type=MATCH_EXACT_ALIAS,
-            confidence=CONFIDENCE_HIGH,
-            limitation=None,
+            match_type=MATCH_EXACT_ALIAS if canonical else MATCH_UNKNOWN,
+            confidence=CONFIDENCE_HIGH if canonical else CONFIDENCE_LOW,
+            limitation=None if canonical else UNKNOWN_LIMITATION,
         )
 
     if taxonomy_index is None:
@@ -322,6 +366,32 @@ def resolve_wishlist_term_with_canonicalization(
             cleaned, resolution, canonical, taxonomy_index
         )
 
+    exact = resolve_exact_term(cleaned, taxonomy_index)
+    localized = (
+        resolve_localized_term(cleaned, taxonomy_index)
+        if exact is None and normalize_alias_key(cleaned) not in BROAD_GROUP_ALIASES
+        else None
+    )
+    if exact is not None or localized is not None:
+        resolution = exact if exact is not None else localized
+        assert resolution is not None
+        if resolution["status"] == AMBIGUOUS:
+            canonical = _ambiguous(
+                cleaned, limitation=AMBIGUOUS_LIMITATION,
+                candidates=resolution.get("matched_names") or [],
+            )
+        else:
+            match_type = (
+                MATCH_EXACT_ALIAS if localized is not None
+                else _taxonomy_match_type(normalize_species_input(cleaned), taxonomy_index)
+            )
+            canonical = _result(
+                original=cleaned, canonical_common_name=resolution.get("common_name"),
+                matched_alias=cleaned if localized is not None else None,
+                match_type=match_type, confidence=CONFIDENCE_HIGH, limitation=None,
+            )
+        return attach_canonicalization_metadata(cleaned, resolution, canonical, taxonomy_index)
+
     canonical = canonicalize_species_name(cleaned, taxonomy_index)
     if canonical.get("match_type") == MATCH_AMBIGUOUS:
         tax_resolution = resolve_term(cleaned, taxonomy_index)
@@ -330,7 +400,7 @@ def resolve_wishlist_term_with_canonicalization(
         else:
             resolution = tax_resolution
             if tax_resolution.get("status") != RESOLVED:
-                resolution = dict(tax_resolution)
+                resolution = {**tax_resolution, "status": AMBIGUOUS}
                 resolution["canonicalization_note"] = (
                     canonical.get("limitation") or AMBIGUOUS_LIMITATION
                 )
@@ -342,7 +412,8 @@ def resolve_wishlist_term_with_canonicalization(
         )
 
     if is_usable_canonicalization(canonical):
-        resolution = resolve_term(canonical["canonical_common_name"], taxonomy_index)
+        code = audited_chinese_alias_code(cleaned, taxonomy_index)
+        resolution = resolve_term(code or canonical["canonical_common_name"], taxonomy_index)
     else:
         resolution = resolve_term(cleaned, taxonomy_index)
 
@@ -600,14 +671,14 @@ def _taxonomy_codes_for_life_list_term(
         code = str(resolution["species_code"]).lower()
         codes.add(code)
         record = taxonomy_index.record(code)
-        report_as = (record.get("report_as") or "").strip().lower()
+        report_as = effective_report_as(code, record.get("report_as") or "")
         if report_as:
             codes.add(report_as)
     for code in resolution.get("matched_codes") or []:
         if code:
             codes.add(str(code).lower())
             record = taxonomy_index.record(str(code))
-            report_as = (record.get("report_as") or "").strip().lower()
+            report_as = effective_report_as(str(code).lower(), record.get("report_as") or "")
             if report_as:
                 codes.add(report_as)
     return codes
@@ -700,6 +771,10 @@ def _collect_life_list_entry_codes(
     # species. This keeps Seen/New matching correct when the live eBird
     # taxonomy index is unavailable.
     codes.update(english_alias_codes_for_canonical_name(normalized))
+    if taxonomy_index is None:
+        documented = archived_species_codes(raw)
+        if len(documented) == 1:
+            codes.update(documented)
     canonical_name = canonical.get("canonical_common_name")
     if canonical.get("confidence") == CONFIDENCE_HIGH and canonical_name:
         codes.update(
@@ -710,6 +785,31 @@ def _collect_life_list_entry_codes(
     return codes
 
 
+def _life_list_codes_for_slash_label(label: str, index: Optional[TaxonomyIndex]) -> set:
+    """Look up shorthand components without granting observations to any of them."""
+    if index is None:
+        return set()
+    compound = _COMPOUND_NAME_RE.fullmatch(label)
+    parts = label.split("/")
+    if compound is not None:
+        first, second, suffix = compound.groups()
+        parts = [first + suffix, second + suffix]
+    # A scientific shorthand may elide the second genus.
+    if len(parts) == 2 and len(parts[0].strip().split()) == 2 and len(parts[1].strip().split()) == 1:
+        parts[1] = parts[0].strip().split()[0] + " " + parts[1].strip()
+    result = set()
+    for part in parts:
+        resolved = resolve_exact_term(part, index) or {}
+        code = resolved.get("species_code")
+        if not code:
+            return set()
+        reporting_code = effective_report_as(code, index.record(code).get("report_as") or "") or code
+        if index.record(reporting_code).get("category") not in {"species", ""}:
+            return set()
+        result.add(reporting_code)
+    return result
+
+
 def build_life_list_tokens(
     life_list: Sequence[str],
     taxonomy_index: Optional[TaxonomyIndex] = None,
@@ -718,6 +818,7 @@ def build_life_list_tokens(
     with telemetry.report_phase_span("life_list_token_building"):
         tokens: set = set()
         metadata: Dict[str, Dict[str, Any]] = {}
+        has_identified_entry = False
         cleaned_entries = [(raw or "").strip() for raw in life_list]
         cleaned_entries = [entry for entry in cleaned_entries if entry]
         lookup_terms_by_entry = {
@@ -733,20 +834,95 @@ def build_life_list_tokens(
         )
 
         for cleaned in cleaned_entries:
-            # Groups express search intent, never a claim that every member
-            # was seen. Exact species names retain precedence over group aliases.
-            if resolve_group(cleaned, taxonomy_index):
-                metadata[cleaned] = canonicalize_species_name(cleaned, taxonomy_index)
-                continue
+            lookup_terms = lookup_terms_by_entry[cleaned]
             canonical = canonicalize_species_name(
                 cleaned,
                 taxonomy_index,
                 resolve_taxonomy_term=resolver.resolve,
             )
             metadata[cleaned] = canonical
+            whole_label = _LEADING_LIST_MARKER_RE.sub("", cleaned, count=1)
+            split_code = historical_split_identity(whole_label)
+            split_codes = {split_code} if split_code else set()
+            name_label = _PARENTHETICAL_RE.sub(" ", whole_label)
+            if not split_codes and "/" in name_label:
+                split_codes = historical_split_slash_parents(whole_label)
+                if not split_codes:
+                    split_codes = historical_split_slash_parents(name_label)
+            elif not split_codes:
+                split_code = next(
+                    (code for term in lookup_terms if (code := historical_split_identity(term))),
+                    None,
+                ) or historical_split_identity(canonical.get("canonical_common_name") or "")
+                if split_code:
+                    split_codes.add(split_code)
+
+            if split_codes:
+                # Cross-version scientific names and derived lookup forms
+                # must not seed a definite child for a composite entry.
+                tokens.update(split_codes)
+                has_identified_entry = True
+                if any(is_unresolved_split(code) for code in split_codes):
+                    metadata[cleaned] = _ambiguous(
+                        cleaned, limitation=AMBIGUOUS_LIMITATION, candidates=[]
+                    )
+                continue
+            composite = life_list_composite(whole_label, taxonomy_index)
+            if composite is None and whole_label != name_label:
+                composite = life_list_composite(name_label, taxonomy_index)
+            if composite is not None:
+                _, candidates = composite
+                tokens.update(uncertain_life_list_tokens(candidates))
+                metadata[cleaned] = _ambiguous(
+                    cleaned, limitation=AMBIGUOUS_LIMITATION, candidates=[]
+                )
+                continue
+            if "/" in name_label:
+                archived_alias = english_alias_for_input(normalize_matching_token(name_label)) or {}
+                code = archived_alias.get("species_code", "")
+                if archived_alias.get("source") == "historical_life_list_export":
+                    record = taxonomy_index.record(code) if taxonomy_index is not None else {}
+                    if taxonomy_index is None or (
+                        record.get("category") == "species"
+                        and record.get("scientific_name") == archived_alias.get("scientific_name")
+                    ):
+                        tokens.update(expand_life_list_tokens(set(), {code}))
+                        has_identified_entry = True
+                        continue
+            group = resolve_group(cleaned, taxonomy_index)
+            if group:
+                tokens.update(uncertain_life_list_tokens(group.get("matched_codes") or ()))
+                continue
+            localized = resolve_localized_term(whole_label, taxonomy_index)
+            if localized is None and name_label != whole_label:
+                localized = resolve_localized_term(name_label.strip(), taxonomy_index)
+            if localized is not None:
+                if localized["status"] == RESOLVED:
+                    has_identified_entry = True
+                    tokens.update(expand_life_list_tokens(
+                        set(), {localized["species_code"]}
+                    ))
+                else:
+                    tokens.update(uncertain_life_list_tokens(localized.get("matched_codes") or ()))
+                continue
+            if canonical.get("match_type") == MATCH_AMBIGUOUS:
+                tokens.update(uncertain_life_list_tokens(
+                    (resolve_exact_term(whole_label, taxonomy_index) or {}).get("matched_codes") or ()
+                ))
+                continue
+            if "/" in name_label:
+                codes = _life_list_codes_for_slash_label(name_label.strip(), taxonomy_index)
+                if len(codes) == 1:
+                    # Both independently resolved subspecies can report as the
+                    # same species under the active taxonomy.
+                    tokens.update(expand_life_list_tokens(set(), codes))
+                    has_identified_entry = True
+                else:
+                    tokens.update(uncertain_life_list_tokens(codes))
+                continue
             entry_codes = set()
 
-            for lookup_term in lookup_terms_by_entry[cleaned]:
+            for lookup_term in lookup_terms:
                 lookup_canonical = (
                     canonical
                     if lookup_term == cleaned
@@ -811,7 +987,21 @@ def build_life_list_tokens(
 
             # Expansion only depends on this entry's codes. Copying the entire
             # accumulated token set here makes large lists quadratic.
-            tokens.update(expand_life_list_tokens(set(), entry_codes))
+            expanded = expand_life_list_tokens(set(), entry_codes)
+            tokens.update(expanded)
+            has_known_code = any(
+                (taxonomy_index is not None and taxonomy_index.record(code))
+                or common_name_for_species_code(code)
+                for code in expanded
+            )
+            has_identified_entry |= has_known_code or is_usable_canonicalization(canonical)
+
+        # Preserve exact matches to legacy entries while refusing to infer
+        # absence from a list that contains no usable taxonomic evidence.
+        if tokens and not has_identified_entry and not any(
+            token.startswith(LIFE_LIST_UNCERTAIN_PREFIX) for token in tokens
+        ):
+            tokens.add(LIFE_LIST_NO_IDENTIFIED_ENTRIES)
 
         return frozenset(tokens), metadata
 
