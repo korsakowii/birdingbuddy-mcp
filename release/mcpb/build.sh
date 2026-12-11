@@ -123,7 +123,8 @@ sys.path.append(sys.argv[1])
 import cryptography
 from cryptography.hazmat.backends.openssl.backend import backend
 
-if sys.version_info[:3] != (3, 13, 18) or ssl.OPENSSL_VERSION_INFO[:3] != (3, 5, 10):
+python_openssl = ssl.OPENSSL_VERSION.split()[:2]
+if sys.version_info[:3] != (3, 13, 18) or python_openssl != ["OpenSSL", "3.5.10"]:
     raise SystemExit("Bundled interpreter or its OpenSSL version changed")
 wheel_ssl = backend.openssl_version_text()
 match = re.match(r"OpenSSL (\d+)\.(\d+)\.(\d+) ", wheel_ssl)
