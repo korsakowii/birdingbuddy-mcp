@@ -1,0 +1,10 @@
+{
+  "name": "birdingbuddy",
+  "version": "0.4.0",
+  "description": "Plan birding outings with recent eBird evidence via the hosted BirdingBuddy MCP service.",
+  "mcpServers": {
+    "birdingbuddy": {
+      "url": "https://mcp.birdingbuddy.app/mcp"
+    }
+  }
+}

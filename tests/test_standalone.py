@@ -1,8 +1,11 @@
 """Exercise the installed wheel in isolated Python, with no external I/O."""
 
 import asyncio
+import json
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
@@ -206,3 +209,18 @@ entry.load()()
             assert result.structured_content["error"]["code"] == "place_not_found"
 
     asyncio.run(scenario())
+
+
+def test_grok_manifest_matches_public_remote():
+    from birdingbuddy_public.live import PUBLIC_MCP_URL
+
+    root = Path(__file__).resolve().parents[1]
+    relative = Path(".cursor-plugin/plugin.json")
+    manifest = json.loads((root / relative).read_text(encoding="utf-8"))
+    assert set(manifest) == {"name", "version", "description", "mcpServers"}
+    assert manifest["name"] == "birdingbuddy"
+    # Hosted and Client may have different release versions.
+    assert re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", manifest["version"])
+    assert manifest["description"].strip()
+    assert manifest["mcpServers"] == {"birdingbuddy": {"url": PUBLIC_MCP_URL}}
+    assert f"]({relative.as_posix()})" in (root / "README.md").read_text(encoding="utf-8")

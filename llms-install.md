@@ -40,7 +40,9 @@ Confirm Cline has connected and exposes `search_places`, `resolve_targets`,
 
 Ask Cline to use `find_birding_opportunities` once: “Where is one hotspot I
 should try near Berkeley, California today? Include the recent observation
-dates the tool returns.” Approve the read-only call when prompted. Check the
+dates the tool returns.” Review the host's confirmation and approve the call
+if you want to proceed. Eligible requests may register bounded background
+preparation of shared hotspot evidence. Check the
 actual tool result and report any dates it contains. If the tool reports
 unavailable evidence or no matches, report that outcome as returned.
 

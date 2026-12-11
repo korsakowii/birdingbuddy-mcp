@@ -46,6 +46,11 @@ https://mcp.birdingbuddy.app/mcp
 
 For Cline CLI or the Cline IDE extension, follow the
 [Cline installation and verification steps](llms-install.md).
+For Grok Build, the included [native plugin manifest](.cursor-plugin/plugin.json)
+uses the same hosted endpoint. To test it locally, follow the
+[official plugin import instructions](https://docs.grok.com/build/agents-window/plugins).
+Marketplace availability is separate from local compatibility.
+
 Then [try a live request](#try-a-live-request).
 
 ### Claude Desktop on Apple Silicon
